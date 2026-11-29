@@ -35,6 +35,8 @@ const LAYERED: Record<string, string[]> = {
 const HEAD_TURN_SPLIT = { neck: 0.6, head: 0.4 } as const;
 /** How a nod splits between the neck and head bones. */
 const NOD_SPLIT: Partial<Record<string, number>> = { neck: 0.4, head: 0.6 };
+/** How a rear (a push-up: the front of the body lifted on straightened forelegs) splits down the spine; the neck takes some back so the head stays near level. */
+const REAR_SPLIT: Partial<Record<string, number>> = { chest: 1, neck: -0.5 };
 const BONE_Z = new THREE.Vector3(0, 0, 1);
 /** Bones the spine fit pitches, parents before children. */
 export const BENT_BONES = ['chest', 'neck', 'head', 'tail1', 'tail2', 'tail3', 'tail4'] as const;
@@ -62,6 +64,8 @@ export class LizardModel {
   headTurn = 0;
   /** Nod layered over the clips and the spine fit (radians, positive raises the snout). */
   nod = 0;
+  /** Push-up layered over the clips and the spine fit (radians, positive lifts the chest; the leg reach then straightens the forelegs to the ground). */
+  rear = 0;
   private turnBones: { bone: THREE.Object3D; share: number }[] = [];
   private biteAction: THREE.AnimationAction | undefined;
   /** Other layered clips (the flinches), by name. */
@@ -238,7 +242,7 @@ export class LizardModel {
     for (const c of this.clipPose) c.q.copy(c.bone.quaternion);
     // Pitch about the body's side-to-side axis, taken into each bone's own frame at rest.
     for (const b of this.bentBones) {
-      const pitch = this.bend[b.name] + this.nod * (NOD_SPLIT[b.name] ?? 0);
+      const pitch = this.bend[b.name] + this.nod * (NOD_SPLIT[b.name] ?? 0) + this.rear * (REAR_SPLIT[b.name] ?? 0);
       b.bone.quaternion.multiply(this.q.setFromAxisAngle(b.axis, pitch));
     }
     // The rig bends sideways about each bone's local Z (see assets-src/lizard.py).

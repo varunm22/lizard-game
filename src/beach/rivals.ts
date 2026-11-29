@@ -20,27 +20,53 @@ export function displayNod(t: number): number {
   const bob = Math.abs(Math.sin((t / DISPLAY_TIME) * 3 * Math.PI));
   return 0.42 * bob * Math.min(1, t / 0.1, (DISPLAY_TIME - t) / 0.15);
 }
+/**
+ * How far a display has escalated, the way real males build it up: head-bobs at first (0), then
+ * push-ups with them, the front of the body lifted on straightened forelegs (1), then turned side-on
+ * to look as big as he can (2).
+ */
+export type DisplayLevel = 0 | 1 | 2;
+/** The push-up (radians, chest up) `t` s into a display at `level`: one with each bob. */
+export function displayRear(t: number, level: number): number {
+  if (level < 1 || t < 0 || t >= DISPLAY_TIME) return 0;
+  return 0.2 * Math.abs(Math.sin((t / DISPLAY_TIME) * 3 * Math.PI)) * Math.min(1, t / 0.15, (DISPLAY_TIME - t) / 0.2);
+}
+/** Beaten, a male slinks off flat: head and chest low. */
+const SUBMIT_NOD = -0.22;
 
 /** A rival warns a lizard this near his rock (m), and gives up warning past this. */
 export const WARN = 0.9;
 const LEAVE = 1.4;
-/** He displays this often (s) while warning; a display back within `ANSWER` of his counts as an exchange. */
+/** He displays this often (s) while warning. */
 const DISPLAY_GAP = 1.8;
+/**
+ * The lizard answers by standing its ground: still and facing him (within `FACE` radians), it bobs
+ * back on its own as he finishes (`ANSWER_AFTER` s into his display, up to `ANSWER`). Held still
+ * through its own display, that's an exchange; moving before it's done is a flinch and counts for nothing.
+ */
 export const ANSWER = 2.5;
-/** Within this (m, centre to centre) the two are head to head, and the shoving starts. */
+const ANSWER_AFTER = 0.6;
+export const FACE = 0.7;
+/** Within this (m, centre to centre) the two are head to head: walked into him, facing him, the shoving starts. */
 export const CONTACT = 2 * (M.bodyHalfLength + M.bodyRadius) + 0.015;
+/** In a shove, not pushing on for this long (s), or turned this far off him (radians), is backing off: it gives in. */
+const YIELD_TIME = 0.3;
+const YIELD_TURN = 1.2;
+/** A male who walks into a lizard that isn't pushing back butts it aside: this fast (m/s), for this long (s). */
+const BUMP_SPEED = 0.3;
+const BUMP_TIME = 0.25;
 /** The shoving: he surges this long (s), then eases off this long; the push that wins (m). */
 export const SURGE = 0.7;
 export const EASE = 0.5;
 export const WIN = 0.22;
 /** How fast the pair moves (m/s per unit of push in hand). */
 const SHOVE_RATE = 0.12;
-/** The lizard's push holding forward, his easing push, and a head-butt's (m, only while he eases off), and how soon it can butt again (s). */
+/** The lizard's push walking on into him, his easing push, and a head-butt's (a lunge, Shift: m, only while he eases off), and how soon it can butt again (s). */
 export const PLAYER_PUSH = 1;
 const EASED = 0.3;
 export const BUTT = 0.05;
 export const BUTT_GAP = 0.6;
-/** After losing, the lizard can't start shoving again for this long (s). */
+/** After losing or giving in, the lizard can't start shoving again for this long (s). */
 const LOST_GAP = 1.5;
 /** A beaten male sulks this long (s) before coming back to challenge. */
 export const SULK = 14;
@@ -95,6 +121,10 @@ export class Npc {
   displayT = -1;
   /** In a shoving match: the input held, its position set by the match. */
   locked = false;
+  /** How far his displays have escalated (`DisplayLevel`). */
+  level = 0;
+  /** Beaten: slinking off, flat. */
+  flat = false;
 
   constructor(
     readonly model: LizardModel,
@@ -132,11 +162,11 @@ export class Npc {
   }
 
   /** Stand still, turning toward `yaw` a little at a time. */
-  face(yaw: number, dt: number) {
+  face(yaw: number, dt: number, rate = 2) {
     this.input.move.x = this.input.move.y = 0;
     const diff = wrapAngle(yaw - this.body.yaw);
     if (Math.abs(diff) < 0.05 || !this.body.grounded) return;
-    const turn = clamp(diff, -2 * dt, 2 * dt);
+    const turn = clamp(diff, -rate * dt, rate * dt);
     this.body.setFeet(this.body.feetAt(1, this.feet), wrapAngle(this.body.yaw + turn));
   }
 
@@ -149,9 +179,11 @@ export class Npc {
 
   update(alpha: number, dt: number, low: boolean) {
     this.visual.lowDetail = low;
-    // Head to head, both keep nodding into each other.
-    const goal = this.locked ? 0.15 + 0.1 * Math.sin(performance.now() * 0.01) : displayNod(this.displayT);
+    // Head to head, both keep nodding into each other; beaten, head down.
+    const goal = this.locked ? 0.15 + 0.1 * Math.sin(performance.now() * 0.01) : this.flat ? SUBMIT_NOD : displayNod(this.displayT);
+    const rear = this.locked ? 0.06 : displayRear(this.displayT, this.level);
     this.model.nod += (goal - this.model.nod) * (1 - Math.exp(-30 * dt));
+    this.model.rear += (rear - this.model.rear) * (1 - Math.exp(-30 * dt));
     this.visual.update(this.states.state, alpha, dt);
     this.model.updateBodySpheres();
   }
@@ -174,6 +206,8 @@ export interface Rival {
   timer: number;
   /** Come back to take his rock from the lizard. */
   challenging: boolean;
+  /** The lizard has already answered (or flinched at) his last display. */
+  answered: boolean;
   /** Chases an intruder off rather than backing down (the old male). */
   chaser: boolean;
 }
@@ -199,9 +233,11 @@ export interface Suitor {
   player: PlayerController;
   /** Free to be challenged: not down, not finished, not swimming. */
   free(): boolean;
-  /** Pressing forward this step, and the jump (a head-butt) just pressed. */
+  /** Any movement asked for this step (turning or walking): standing its ground is none. */
+  moving(): boolean;
+  /** Walking forward this step, and a lunge (run, a head-butt) just started. */
   pushing(): boolean;
-  butting(): boolean;
+  lunging(): boolean;
   /** Its warmth, 0 to 1: cold, its displays don't count and its shove is weak. */
   warmth(): number;
 }
@@ -209,10 +245,12 @@ export interface Suitor {
 /**
  * The lek on the lava field behind the beach: three rival males, each holding a display rock, and
  * the females basking at its back. A lizard coming near a rock gets warned off, the male facing it
- * and bobbing his head; answer each display with one of its own (B) and the young and the seasoned
- * male back down after a few exchanges. Walk into one (or let him close in) and it's a shoving
- * match, head to head, holding forward to push, butting (Space) as he eases off between surges.
- * Beaten either way, a male goes off to sulk at the field's edge and comes back later to challenge.
+ * and bobbing his head, then adding push-ups, then turning side-on as it holds its ground. Standing
+ * still and facing him, the lizard bobs back on its own (moving mid-display is a flinch); the young
+ * and the seasoned male back down after a few exchanges. Walk on into one and it's a shoving match,
+ * head to head, walking on to push, lunging (run) to butt as he eases off between surges; nothing
+ * holds the lizard in it: stop pushing, turn away or back off and it gives in. Beaten either way, a
+ * male slinks off flat to sulk at the field's edge and comes back later to challenge.
  * A vacant rock is claimed by standing on it a moment; seeing off a returning challenger is a goal.
  * The old male never backs down and can't be shoved: he comes off his rock and chases the lizard
  * off at a walk. Led down onto the bull's beach, the bull charges him (`rout`) and he flees for good.
@@ -238,7 +276,14 @@ export class Rivals {
   /** Tests not about them stop them. */
   paused = false;
   /** Called as the lizard wins or loses a match, beats a male back by displays, claims a rock, sees off a challenger, wins a female. */
-  onEvent: ((what: 'won' | 'lost' | 'outDisplayed' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
+  onEvent: ((what: 'won' | 'lost' | 'yielded' | 'flinched' | 'outDisplayed' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
+  /** The lizard's own display under way (s in, -1 for none), who it's answering, and how far it has escalated (mirroring his). */
+  playerDisplayT = -1;
+  playerLevel = 0;
+  private answering: Rival | 'female' | null = null;
+  /** A male butting the lizard aside: which way (unit, level), and for how much longer (s). */
+  private bump: { ax: number; az: number; t: number; by: Rival } | null = null;
+  private sinceForward = 0;
   private feet = new THREE.Vector3();
   private sinceLost = Infinity;
   private away = 0;
@@ -257,7 +302,9 @@ export class Rivals {
       const model = rivalModels[i];
       scene.add(model.root);
       const npc = new Npc(model, world, rock.x, rock.z, rock.yaw, rock.top);
-      this.rivals.push({ npc, rock: i, backDown: r.backDown, push: r.push, state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, chaser: r.backDown === Infinity });
+      this.rivals.push({ npc, rock: i, backDown: r.backDown, push: r.push, state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false, chaser: r.backDown === Infinity });
+      // The old male is big and sure of himself: push-ups from his first display.
+      if (r.backDown === Infinity) npc.level = 1;
     });
     FEMALE_SPOTS.forEach((s, i) => {
       const model = femaleModels[i];
@@ -301,39 +348,77 @@ export class Rivals {
     this.onEvent?.('routed', r.rock);
   }
 
-  /** The lizard displays (B). */
-  display() {
+  /** Facing (x, z) within `FACE` from the lizard's feet. */
+  private facing(pf: THREE.Vector3, x: number, z: number, within = FACE) {
+    return Math.abs(wrapAngle(Math.atan2(x - pf.x, z - pf.z) - this.suitor.player.yaw)) < within;
+  }
+
+  /**
+   * The lizard's answer: standing still and facing a male who has just displayed (or the female who
+   * is watching it), it bobs back. Held still through it, it counts; any movement first is a flinch.
+   * Cold, it bobs, but nobody's impressed.
+   */
+  private stepAnswer(dt: number, pf: THREE.Vector3) {
     const p = this.suitor;
-    if (!p.free() || this.match) return;
-    const pf = p.player.feetAt(1, this.feet);
-    // Too cold to put on a show: nobody's impressed.
-    if (p.warmth() < WARM_ENOUGH) {
-      const f = this.female;
-      const near = this.rivals.some((r) => r.state === 'warn' && Math.hypot(r.npc.feet.x - pf.x, r.npc.feet.z - pf.z) < WARN + 0.2) || (!!f && Math.hypot(f.npc.feet.x - pf.x, f.npc.feet.z - pf.z) < COURT + 0.25);
-      if (near) this.onEvent?.('cold', this.held);
+    if (this.playerDisplayT >= 0) {
+      const to = this.answering;
+      if (!p.free() || this.match || p.moving()) {
+        this.playerDisplayT = -1;
+        this.answering = null;
+        if (to && to !== 'female' && p.free() && !this.match) this.onEvent?.('flinched', to.rock);
+        return;
+      }
+      if ((this.playerDisplayT += dt) < DISPLAY_TIME) return;
+      this.playerDisplayT = -1;
+      this.answering = null;
+      if (to) this.answered(to);
       return;
     }
+    if (!p.free() || this.match || p.moving() || !p.player.grounded) return;
     for (const r of this.rivals) {
-      if (r.state !== 'warn' || r.sinceDisplay > ANSWER) continue;
-      if (Math.hypot(r.npc.feet.x - pf.x, r.npc.feet.z - pf.z) > WARN + 0.2) continue;
-      r.exchanges++;
-      // One answer to each of his displays.
-      r.sinceDisplay = Infinity;
-      if (r.exchanges >= r.backDown) {
-        this.outDisplayed++;
-        this.beaten(r);
-        this.onEvent?.('outDisplayed', r.rock);
-      }
+      if (r.state !== 'warn' || r.answered || r.sinceDisplay < ANSWER_AFTER || r.sinceDisplay > ANSWER) continue;
+      if (Math.hypot(r.npc.feet.x - pf.x, r.npc.feet.z - pf.z) > WARN + 0.2 || !this.facing(pf, r.npc.feet.x, r.npc.feet.z)) continue;
+      r.answered = true;
+      this.startAnswer(r, r.npc.level);
+      return;
     }
     const f = this.female;
-    if (f && f.state === 'watch' && this.sinceCourt > COURT_GAP && Math.hypot(f.npc.feet.x - pf.x, f.npc.feet.z - pf.z) < COURT + 0.25) {
+    if (f && f.state === 'watch' && this.sinceCourt > COURT_GAP && Math.hypot(f.npc.feet.x - pf.x, f.npc.feet.z - pf.z) < COURT + 0.25 && this.facing(pf, f.npc.feet.x, f.npc.feet.z, FACE + 0.3)) {
+      this.startAnswer('female', 1);
+    }
+  }
+
+  private startAnswer(to: Rival | 'female', level: number) {
+    this.playerDisplayT = 0;
+    this.playerLevel = level;
+    this.answering = to;
+  }
+
+  /** A display seen through to the end, to rival `to` or the female. */
+  private answered(to: Rival | 'female') {
+    // Too cold to put on a show: nobody's impressed.
+    if (this.suitor.warmth() < WARM_ENOUGH) {
+      this.onEvent?.('cold', this.held);
+      return;
+    }
+    if (to === 'female') {
+      const f = this.female;
+      if (!f || f.state !== 'watch') return;
       this.sinceCourt = 0;
       if (++this.courtship >= COURTSHIP) {
         this.chosen = true;
         f.state = 'chosen';
         this.onEvent?.('chosen', this.held);
       }
+      return;
     }
+    if (to.state !== 'warn') return;
+    to.exchanges++;
+    if (to.exchanges >= to.backDown) {
+      this.outDisplayed++;
+      this.beaten(to);
+      this.onEvent?.('outDisplayed', to.rock);
+    } else to.npc.level = Math.max(to.npc.level, Math.min(2, to.exchanges));
   }
 
   /** Tests: send rival `i` off to sulk now (its rock left vacant), or bring it back now to challenge. */
@@ -347,6 +432,8 @@ export class Rivals {
       r.state = 'return';
       r.timer = 0;
       r.exchanges = 0;
+      r.npc.flat = false;
+      r.npc.level = r.chaser ? 1 : 0;
     }
   }
 
@@ -359,7 +446,9 @@ export class Rivals {
       r.npc.input.run = false;
       r.npc.body.setFeet(this.feet.set(rock.x, terrainHeight(rock.x, rock.z) + rock.top + 0.005, rock.z), rock.yaw);
       r.npc.feet.copy(this.feet);
-      Object.assign(r, { state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false });
+      r.npc.flat = false;
+      r.npc.level = r.chaser ? 1 : 0;
+      Object.assign(r, { state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false });
     }
     for (const f of this.females) {
       f.state = 'bask';
@@ -371,6 +460,9 @@ export class Rivals {
     this.female = null;
     this.courtship = 0;
     this.chosen = false;
+    this.playerDisplayT = -1;
+    this.answering = null;
+    this.bump = null;
   }
 
   /** The lizard went down: any match is off. */
@@ -387,6 +479,7 @@ export class Rivals {
     r.timer = 0;
     r.challenging = false;
     r.npc.displayT = -1;
+    r.npc.flat = true;
     if (this.owner[r.rock] === this.rivals.indexOf(r)) this.owner[r.rock] = null;
   }
 
@@ -395,6 +488,9 @@ export class Rivals {
     const pf = p.player.feetAt(1, this.feet);
     this.sinceLost += dt;
     this.sinceCourt += dt;
+    this.sinceForward = p.pushing() ? 0 : this.sinceForward + dt;
+    this.stepAnswer(dt, pf);
+    this.stepBump(dt);
     if (this.match) this.stepMatch(dt);
     if (!this.paused) for (const [i, r] of this.rivals.entries()) this.stepRival(r, i, dt, pf);
     this.stepClaim(dt, pf);
@@ -419,10 +515,13 @@ export class Rivals {
         if (free && lizardToRock < WARN) this.warn(r);
         break;
       case 'warn': {
-        npc.face(atLizard, dt);
+        // Escalated to side-on, he turns his flank to it while he displays.
+        const broadside = npc.level >= 2 && npc.displaying;
+        npc.face(broadside ? atLizard + Math.PI / 2 : atLizard, dt, broadside ? 4 : 2);
         if (r.sinceDisplay >= DISPLAY_GAP && r.timer > 0.3) {
           npc.display();
           r.sinceDisplay = 0;
+          r.answered = false;
         }
         // The old male won't back down or stand for it: after a display he comes off his rock and chases the lizard off.
         if (r.chaser && free && r.sinceDisplay >= DISPLAY_TIME && r.sinceDisplay < DISPLAY_GAP) {
@@ -434,7 +533,7 @@ export class Rivals {
         if (!free || lizardToRock > LEAVE) {
           r.state = r.challenging ? 'return' : 'hold';
           r.timer = 0;
-        } else if (toLizard < CONTACT && this.sinceLost > LOST_GAP && !this.match) this.startMatch(r);
+        } else this.contact(r, toLizard, pf);
         break;
       }
       case 'chase':
@@ -443,7 +542,7 @@ export class Rivals {
         if (!free || toLizard > CHASE_LOSE || r.timer > CHASE_TIME) {
           r.state = 'return';
           r.timer = 0;
-        } else if (toLizard < CONTACT && this.sinceLost > LOST_GAP && !this.match) this.startMatch(r);
+        } else this.contact(r, toLizard, pf);
         break;
       case 'routed': {
         const s = ROUTED_SPOTS[i];
@@ -467,6 +566,8 @@ export class Rivals {
           r.state = 'return';
           r.timer = 0;
           r.exchanges = 0;
+          r.npc.flat = false;
+          r.npc.level = r.chaser ? 1 : 0;
         }
         break;
       case 'return': {
@@ -492,6 +593,35 @@ export class Rivals {
     r.state = 'warn';
     r.timer = 0;
     r.sinceDisplay = DISPLAY_GAP;
+    r.answered = false;
+  }
+
+  /**
+   * Rival `r` and the lizard touching: walking on into him, facing him, the lizard starts a shove;
+   * otherwise (it stood still, or he walked into it from wherever) he just butts it aside.
+   */
+  private contact(r: Rival, toLizard: number, pf: THREE.Vector3) {
+    if (toLizard >= CONTACT || this.match || !this.suitor.free()) return;
+    const nf = r.npc.feet;
+    if (this.suitor.pushing() && this.facing(pf, nf.x, nf.z) && this.sinceLost > LOST_GAP) {
+      this.startMatch(r);
+      return;
+    }
+    if (!this.bump && toLizard < CONTACT - 0.005) {
+      const d = toLizard || 1;
+      this.bump = { ax: (pf.x - nf.x) / d, az: (pf.z - nf.z) / d, t: BUMP_TIME, by: r };
+    }
+  }
+
+  /** Being butted aside: slid along the ground, stopping at anything solid but him. */
+  private stepBump(dt: number) {
+    const b = this.bump;
+    if (!b) return;
+    if (this.match || !this.suitor.free() || (b.t -= dt) <= 0) {
+      this.bump = null;
+      return;
+    }
+    this.suitor.player.shove(b.ax * BUMP_SPEED * dt, b.az * BUMP_SPEED * dt, b.by.npc.body.collider);
   }
 
   private startMatch(r: Rival) {
@@ -507,9 +637,11 @@ export class Rivals {
     r.state = 'shove';
     r.npc.locked = true;
     r.npc.displayT = -1;
-    // Head to head.
+    this.playerDisplayT = -1;
+    this.answering = null;
+    this.bump = null;
+    // He squares up head to head; the lizard's facing is its own (it walked in facing him).
     r.npc.body.setFeet(nf, Math.atan2(ax, az));
-    p.setFeet(pf, Math.atan2(-ax, -az));
   }
 
   private stepMatch(dt: number) {
@@ -523,7 +655,7 @@ export class Rivals {
     const strength = vigour(this.suitor.warmth());
     const mine = this.suitor.pushing() ? PLAYER_PUSH * strength : 0;
     m.push += (mine - his) * SHOVE_RATE * dt;
-    if (this.suitor.butting() && m.sinceButt >= BUTT_GAP) {
+    if (this.suitor.lunging() && m.sinceButt >= BUTT_GAP) {
       m.sinceButt = 0;
       if (!surging) m.push += BUTT * strength;
     }
@@ -535,12 +667,17 @@ export class Rivals {
     p.carry(cx + m.ax * half - pf.x, 0, cz + m.az * half - pf.z, 0);
     const nf = m.rival.npc.body.feetAt(1, m.rival.npc.feet);
     m.rival.npc.body.carry(cx - m.ax * half - nf.x, 0, cz - m.az * half - nf.z, 0);
+    // Nothing holds it there: stop pushing on (backing off), or turn away, and it has given in.
+    const turned = Math.abs(wrapAngle(Math.atan2(-m.ax, -m.az) - p.yaw)) > YIELD_TURN;
+    const given = this.sinceForward > YIELD_TIME || turned;
     if (!this.suitor.free()) this.endMatch(false, true);
     else if (m.push >= WIN) this.endMatch(true);
     else if (m.push <= -WIN) this.endMatch(false);
+    else if (given) this.endMatch(false, false, true);
   }
 
-  private endMatch(won: boolean, off = false) {
+  /** The shove over: won, lost (pushed back), called off (the lizard down), or given in (it backed off). */
+  private endMatch(won: boolean, off = false, yielded = false) {
     const m = this.match!;
     const r = m.rival;
     this.match = null;
@@ -554,13 +691,13 @@ export class Rivals {
     if (!off) {
       this.shoveLosses++;
       this.sinceLost = 0;
-      // Thrown back off, and off his rock if it held it.
-      this.suitor.player.carry(m.ax * 0.1, 0, m.az * 0.1, 0);
+      // Pushed back, he butts it off; given in, it just goes. Either way off his rock, if it held it.
+      if (!yielded) this.bump = { ax: m.ax, az: m.az, t: BUMP_TIME * 1.5, by: r };
       if (this.owner[r.rock] === 'player') {
         this.owner[r.rock] = this.rivals.indexOf(r);
         this.onEvent?.('lostRock', r.rock);
       }
-      this.onEvent?.('lost', r.rock);
+      this.onEvent?.(yielded ? 'yielded' : 'lost', r.rock);
     }
     r.challenging = false;
     r.state = 'hold';

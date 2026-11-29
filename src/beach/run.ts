@@ -96,7 +96,7 @@ export class BeachRun {
     const f = r.suitorFemale;
     if (r.held === OLD_ROCK) {
       if (cold) return { text, done: false, hint: 'Too cold to impress her. Warm up in the sun, then come back.' };
-      return { text, done: false, hint: f?.state === 'watch' ? 'She is watching. Display to her (B).' : 'A female is coming over. Display to her (B).' };
+      return { text, done: false, hint: f?.state === 'watch' ? 'She is watching. Face her and hold still: you bob for her.' : 'A female is coming over. Face her and hold still to bob for her.' };
     }
     const old = r.rivals[OLD_ROCK];
     if (old.state === 'routed') return { text, done: false, hint: "The old male's rock is free. Stand on it to claim it." };
@@ -105,9 +105,9 @@ export class BeachRun {
     return { text, done: false, hint: "The females watch only the old male's rock. He's too big to shove, but the bull isn't." };
   }
 
-  /** Its input is held: down, or locked head to head in a shoving match. */
+  /** Its input is held: down. (A shoving match never holds it: it can back off any time.) */
   get held() {
-    return this.wounds.down || this.rivals.match !== null;
+    return this.wounds.down;
   }
 
   /** Where the HUD's arrow points: the beach until ashore, then the old male's rock (the bull's beach while he chases). */

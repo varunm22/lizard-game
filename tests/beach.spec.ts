@@ -144,7 +144,7 @@ test('a curious pup comes over and nudges the lizard, then goes back to its moth
   expect(errors).toEqual([]);
 });
 
-test('displaying back at the young male makes him back down; a vacant rock is claimed; seeing off his challenge is a goal, but no female comes to his rock', async ({ page }) => {
+test('standing its ground facing the young male, the lizard bobs back and he backs down (a flinch counts for nothing); a vacant rock is claimed; seeing off his challenge is a goal, but no female comes to his rock', async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -156,36 +156,39 @@ test('displaying back at the young male makes him back down; a vacant rock is cl
     steps(0.2, { move: { x: 0, y: 0.3 } });
     const rock = g.displayRocks()[0];
     g.teleport(rock.x, rock.z - 0.5, 0);
-    // Answer each of his displays.
-    const answer = () => {
-      if (g.rivals().males[0].displaying) {
-        steps(0.3);
-        g.display();
-        steps(1.3);
-      }
-    };
-    for (let i = 0; i < 80 && g.rivals().males[0].state !== 'retreat'; i++) {
-      steps(0.1);
-      answer();
+    // Facing him and still, it bobs back on its own; turning away mid-bob is a flinch.
+    for (let i = 0; i < 60 && g.rivals().playerDisplay < 0.3; i++) steps(0.05);
+    const bobbing = g.rivals().playerDisplay;
+    steps(0.05, { move: { x: 0.5, y: 0 } });
+    const flinch = { display: g.rivals().playerDisplay, exchanges: g.rivals().males[0].exchanges };
+    g.teleport(rock.x, rock.z - 0.5, 0);
+    // Standing its ground from here on.
+    let level = 0;
+    for (let i = 0; i < 160 && g.rivals().males[0].state !== 'retreat'; i++) {
+      steps(0.05);
+      level = Math.max(level, g.rivals().males[0].level);
     }
-    const backedDown = { state: g.rivals().males[0].state, exchanges: g.rivals().males[0].exchanges, owner: g.rivals().owner };
+    const backedDown = { state: g.rivals().males[0].state, exchanges: g.rivals().males[0].exchanges, owner: g.rivals().owner, flat: g.rivals().males[0].flat, level };
     // Up onto the vacant rock: claimed after a moment.
     g.teleport(rock.x, rock.z, 0, rock.top + 0.01);
     steps(1);
     const early = g.rivals().owner[0];
     steps(1.5);
     const claimed = g.rivals().owner[0];
-    // He comes back for it; out-displayed again, he goes.
+    // He comes back for it; facing him and standing its ground on the rock, he's out-displayed again and goes.
     g.rivalTo(0, 'return');
-    for (let i = 0; i < 200 && g.rivals().defended === 0; i++) {
-      steps(0.1);
-      answer();
-    }
+    for (let i = 0; i < 200 && g.rivals().males[0].state !== 'warn'; i++) steps(0.1);
+    const m = g.rivals().males[0];
+    g.teleport(rock.x, rock.z, Math.atan2(m.x - rock.x, m.z - rock.z), rock.top + 0.01);
+    for (let i = 0; i < 200 && g.rivals().defended === 0; i++) steps(0.1);
     const defended = g.rivals().defended;
     steps(2);
-    return { backedDown, early, claimed, defended, rivals: g.rivals(), run: g.run() };
+    return { bobbing, flinch, backedDown, early, claimed, defended, rivals: g.rivals(), run: g.run() };
   });
-  expect(r.backedDown).toMatchObject({ state: 'retreat', exchanges: 2, owner: [null, 1, 2] });
+  expect(r.bobbing).toBeGreaterThan(0);
+  expect(r.flinch).toEqual({ display: -1, exchanges: 0 });
+  // He escalates to push-ups as it holds its ground, and slinks off flat.
+  expect(r.backedDown).toMatchObject({ state: 'retreat', exchanges: 2, owner: [null, 1, 2], flat: true, level: 1 });
   expect(r.early).toBe(null);
   expect(r.claimed).toBe('player');
   expect(r.defended).toBe(1);
@@ -210,6 +213,12 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
     g.teleport(rock.x, rock.z - 0.5, 0);
     for (let i = 0; i < 60 && g.rivals().males[1].state !== 'chase'; i++) steps(0.1);
     const chased = g.rivals().males[1].state;
+    // Caught standing still, he butts it aside: no shove, nothing holds it.
+    let matched = false;
+    for (let i = 0; i < 20; i++) {
+      steps(0.1);
+      matched ||= !!g.rivals().match;
+    }
     // Down on the bull's stretch, the old male close behind the lizard, the bull just off the beach in front.
     const s = g.sealions();
     const lying = [...s.cows, ...s.pups];
@@ -236,27 +245,30 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
       const f = g.rivals().females.find((x) => x.state !== 'bask');
       if (f && !female.endsWith(f.state[0])) female += f.state[0];
     }
-    // Cold, a display does nothing.
+    // Facing her and still, it bobs for her; cold, that does nothing.
+    const fw = g.rivals().females.find((x) => x.state === 'watch')!;
+    g.teleport(rock.x, rock.z, Math.atan2(fw.x - rock.x, fw.z - rock.z), rock.top + 0.01);
     g.setVitals({ warmth: 0.3 });
     const coldHint = g.run().objective.hint;
-    g.display();
-    steps(1.3);
-    g.display();
-    steps(1.3);
+    let coldBob = false;
+    for (let i = 0; i < 30; i++) {
+      steps(0.1);
+      coldBob ||= g.rivals().playerDisplay >= 0;
+    }
     const cold = g.rivals().courtship;
     g.setVitals({ warmth: 0.7 });
-    for (let i = 0; i < 10 && !g.rivals().chosen; i++) {
-      g.display();
-      steps(1.3);
-    }
-    return { chased, seen, routed, claimed, female, cold, coldHint, rivals: g.rivals(), run: g.run() };
+    for (let i = 0; i < 80 && !g.rivals().chosen; i++) steps(0.1);
+    steps(0.2);
+    return { chased, matched, seen, routed, claimed, female, cold, coldBob, coldHint, rivals: g.rivals(), run: g.run() };
   });
   expect(r.chased).toBe('chase');
+  expect(r.matched).toBe(false);
   expect(r.seen).toMatch(/rc/);
   expect(r.routed).toMatchObject({ male: 'routed', owner: null, routs: 1, hits: 0 });
   expect(r.claimed).toBe('player');
   expect(r.female).toMatch(/^cw?/);
   expect(r.coldHint).toMatch(/cold/i);
+  expect(r.coldBob).toBe(true);
   expect(r.cold).toBe(0);
   expect(r.rivals.courtship).toBe(2);
   expect(r.rivals.chosen).toBe(true);
@@ -265,7 +277,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
   expect(errors).toEqual([]);
 });
 
-test('the old male cannot be shoved; the seasoned one can, butting as he eases off, but not by a cold lizard', async ({ page }) => {
+test('the old male cannot be shoved; the seasoned one can, lunging as he eases off, but not by a cold lizard; backing off gives in, and nothing holds the lizard', async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -276,7 +288,7 @@ test('the old male cannot be shoved; the seasoned one can, butting as he eases o
     const butt = (n: number) => {
       for (let i = 0; i < n && g.rivals().match; i++) {
         const easing = g.rivals().match!.t >= 0.7;
-        g.setInput({ move: { x: 0, y: 1 }, jump: easing && i % 2 === 0 } as never, 3);
+        g.setInput({ move: { x: 0, y: 1 }, run: easing && i % 2 === 0 } as never, 3);
         g.advance(3);
       }
     };
@@ -299,21 +311,33 @@ test('the old male cannot be shoved; the seasoned one can, butting as he eases o
     const cold = { losses: g.rivals().shoveLosses, wins: g.rivals().shoveWins };
     g.restart();
     g.setVitals({ warmth: 0.7 });
+    // Walked into, then backed away from: it gives in and walks off, no worse off.
+    const yieldEngaged = engage(2);
+    const losses = g.rivals().shoveLosses;
+    steps(0.6, { move: { x: 0, y: -0.6 } });
+    const p = g.player();
+    const m = g.rivals().males[2];
+    const backed = { match: !!g.rivals().match, losses: g.rivals().shoveLosses - losses, apart: Math.hypot(p.x - m.x, p.z - m.z) };
+    steps(1.6);
     const engaged = engage(2);
     const held = g.run().held;
     // Pushing without butting: three seconds, no way through.
     steps(3, { move: { x: 0, y: 1 } });
     const pushOnly = g.rivals().match?.push ?? null;
     butt(300);
-    return { oldEngaged, old, coldEngaged, cold, engaged, held, pushOnly, rivals: g.rivals() };
+    return { oldEngaged, old, coldEngaged, cold, yieldEngaged, backed, engaged, held, pushOnly, rivals: g.rivals() };
   });
   expect(r.oldEngaged).toBe(true);
   expect(r.old).toMatchObject({ wins: 0, owner: 1 });
   expect(r.old.losses).toBeGreaterThan(0);
   expect(r.coldEngaged).toBe(true);
   expect(r.cold.wins).toBe(0);
+  expect(r.yieldEngaged).toBe(true);
+  expect(r.backed.match).toBe(false);
+  expect(r.backed.losses).toBe(1);
+  expect(r.backed.apart).toBeGreaterThan(0.1);
   expect(r.engaged).toBe(true);
-  expect(r.held).toBe(true);
+  expect(r.held).toBe(false);
   expect(r.pushOnly).not.toBe(null);
   expect(Math.abs(r.pushOnly!)).toBeLessThan(0.1);
   expect(r.rivals.shoveWins).toBe(1);
