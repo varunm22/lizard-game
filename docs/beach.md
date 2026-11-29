@@ -76,8 +76,19 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   lands on its feet; the cormorant scrambles out with its wings half open and holds them out to dry.
   Each bird is solid where it's thick (`SolidBody.fitted`: body and head, and a cormorant's neck; wings,
   flippers, feet and tail left out), moved each step; `pushAnimalsOff` runs before the lizard steps.
-  Hook `birdTrips()`. Swimming within `WITH` of a swimming bird
-  ticks its goal. The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
+Hook `birdTrips()`.
+  The penguin that goes to sea has a nest (`nest.ts`, hook `nest()`, `nestParent`): one egg on the bare
+  lava behind its feet (Galápagos penguins lay in cracks and build nothing). While it's away a Sally
+  Lightfoot crab (the island's crab model and clips) creeps out of the cracks after `WAIT` s and
+  pecks at the egg, breaking it after `PECK_TIME` s at it. The lizard up and about within `SCARE` of the
+  crab sends it running back; standing within `GUARD` of the egg keeps it off. Whole when the parent
+  is back, after the crab came for it: guarded (goal `egg`). The drying cormorant takes a gift of drift
+  seaweed (`seaweed.ts`, hooks `seaweed()`, `placeSeaweed`): a floating clump of the beach's own algae
+  off the point that the lizard noses along (caught on the snout, it goes the way the lizard heads;
+  fronds trail `TRAIL` down, so a swimmer under it catches it too). Brought within `GIFT_REACH` of the
+  cormorant and `EDGE_REACH` of the rock's edge, the bird folds its wings, walks down, takes it in its
+  bill, carries it to its nest by the rock and displays over it (`courting`: neck snaking, wings half
+  spread) for `DISPLAY_TIME` s, then dries its wings again (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
   (a test samples them); and a bird only swims where there's water under it (`Birds.place` casts
   down past animals and plants): where rock comes up under a swimmer it stands on it, wading in or out.
 
@@ -108,8 +119,8 @@ ready → running (first move) → caught or home (chosen). Ashore once up on th
 waterline on the lava. Down, it comes back where it first came ashore (or on the reef if it never
 did), with the rivals and female reset. Goals (7, `GOAL_COUNT`; side goals only. `chosen` is the objective,
 and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore and claiming a rock
-are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`): dodge the bull, a pup's
-nudge, swim with a penguin, swim beside a cormorant, out-display a rival, win a shove, see off a
+are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals): dodge the bull, a pup's
+nudge, guard a penguin's egg from a crab, bring a cormorant seaweed, out-display a rival, win a shove, see off a
 challenger.
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)

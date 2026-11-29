@@ -70,8 +70,8 @@ export class BeachRun {
     const specs: GoalSpec[] = [
       { id: 'bull', label: "Dodge the bull's charge", met: () => sealions.dodged > 0 },
       { id: 'pup', label: 'Get nudged by a sea lion pup', met: () => sealions.nudges > 0 },
-      { id: 'penguin', label: 'Swim with a penguin', met: () => birds.nearPenguin },
-      { id: 'cormorant', label: 'Swim beside a flightless cormorant', met: () => birds.nearCormorant },
+      { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
+      { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
       { id: 'display', label: 'Out-display a rival male', met: () => rivals.outDisplayed > 0 },
       { id: 'shove', label: 'Win a shoving match', met: () => rivals.shoveWins > 0 },
       { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },

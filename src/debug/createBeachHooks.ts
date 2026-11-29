@@ -13,6 +13,7 @@ import type { BeachRun } from '../beach/run';
 import type { SeaLions } from '../beach/sealions';
 import type { Rivals } from '../beach/rivals';
 import type { Algae } from '../world/algae';
+import type { Nest } from '../beach/nest';
 import type { Birds } from '../beach/birds';
 import { depthAt, DISPLAY_ROCKS, onBullStretch, shoreZ, START, SWIM_LOOPS } from '../beach/layout';
 
@@ -28,6 +29,8 @@ interface BeachHookContext {
   sealions: SeaLions;
   rivals: Rivals;
   algae: Algae;
+  nest: Nest;
+  setNestParent(home: boolean | null): void;
   birds: Birds;
   vitals: Vitals;
   wounds: Wounds;
@@ -39,7 +42,7 @@ interface BeachHookContext {
 
 /** The sea lion beach's test hooks (`window.__beach`); the beach's main owns input and view overrides. */
 export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
-  const { world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, setInput, viewFrom } = ctx;
+  const { world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent, setInput, viewFrom } = ctx;
   const v = new THREE.Vector3();
   return {
     ready: false,
@@ -180,7 +183,20 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
     ],
     birdTrips: () => birds.trips.map((t) => ({ kind: t.species, state: t.state, under: t.bird.under, x: t.bird.pos.x, y: t.bird.pos.y, z: t.bird.pos.z, solid: t.bird.solid.colliders.map((c) => { const p = c.translation(); return Math.hypot(p.x - t.bird.pos.x, p.y - t.bird.pos.y, p.z - t.bird.pos.z); }) })),
     swimLoops: () => SWIM_LOOPS.map((l) => ({ ...l })),
-    birdGoals: () => ({ penguin: birds.nearPenguin, cormorant: birds.nearCormorant }),
+    birdGoals: () => ({ egg: nest.guarded > 0, gift: (birds.seaweed?.given ?? 0) > 0 }),
+    nest: () => ({ state: nest.state, x: nest.pos.x, z: nest.pos.z, egg: { x: nest.eggAt.x, z: nest.eggAt.z }, broken: nest.broken, guarded: nest.guarded, scares: nest.scares, pecked: nest.pecked }),
+    nestParent: (home) => setNestParent(home),
+    seaweed: () => {
+      const w = birds.seaweed!;
+      const c = birds.cormorants[0];
+      return { state: w.state, x: w.pos.x, y: w.pos.y, z: w.pos.z, shoves: w.shoves, given: w.given, cormorant: { x: c.pos.x, z: c.pos.z, drying: c.drying, courting: c.courting } };
+    },
+    placeSeaweed: (x, z) => {
+      const w = birds.seaweed!;
+      w.reset();
+      w.pos.x = x;
+      w.pos.z = z;
+    },
     vitals: () => ({ health: vitals.health, warmth: vitals.warmth, fullness: vitals.fullness, air: vitals.air, down: wounds.down, downBy: wounds.downBy }),
     setVitals: (s) => Object.assign(vitals, s),
     pause: ({ sealions: s, rivals: r }) => {

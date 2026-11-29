@@ -365,17 +365,95 @@ test("the bull leaves a lizard beside his cows alone, until a pup's nudge sets i
   expect(errors).toEqual([]);
 });
 
-test('swimming beside a penguin ticks its goal', async ({ page }) => {
+test("with the penguin at sea a crab creeps out for its egg; the lizard sends it off and guards the egg till the parent's back", async ({ page }) => {
   const errors = await bootBeach(page);
   const r = await page.evaluate(() => {
     const g = window.__beach!;
-    const p = g.birds()[3];
-    g.teleport(p.x, p.z, 0, -0.06);
-    g.advance(20);
-    return { player: g.player(), birds: g.birdGoals() };
+    const steps = (s: number) => g.advance(Math.round(s * 60));
+    // The lizard well away, the penguin gone to sea.
+    g.teleport(0, 3, 0);
+    g.nestParent(false);
+    let seen = '';
+    for (let i = 0; i < 200 && g.nest().state !== 'peck'; i++) {
+      steps(0.1);
+      if (!seen.endsWith(g.nest().state[0])) seen += g.nest().state[0];
+    }
+    const pecking = g.nest();
+    // Up beside the crab: it runs off back to its crack.
+    g.teleport(pecking.x + 0.08, pecking.z + 0.08, 0);
+    steps(0.2);
+    const scared = g.nest();
+    // Standing by the egg, it doesn't come again; the parent comes home and the egg's whole.
+    g.teleport(pecking.egg.x + 0.06, pecking.egg.z + 0.06, 0);
+    steps(8);
+    const kept = g.nest();
+    g.nestParent(true);
+    steps(0.2);
+    return { seen, pecking, scared, kept, after: g.nest(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
   });
-  expect(r.player.swimming).toBe(true);
-  expect(r.birds.penguin).toBe(true);
+  expect(r.seen).toMatch(/^l?cp$/);
+  expect(r.pecking.state).toBe('peck');
+  expect(r.scared.state).toBe('flee');
+  expect(r.scared.scares).toBe(1);
+  expect(r.kept.state).toBe('lurk');
+  expect(r.kept.broken).toBe(false);
+  expect(r.after.guarded).toBe(1);
+  expect(r.goals).toContain('egg');
+  expect(errors).toEqual([]);
+});
+
+test("left alone at the penguin's egg, the crab breaks it", async ({ page }) => {
+  const errors = await bootBeach(page);
+  const r = await page.evaluate(() => {
+    const g = window.__beach!;
+    g.teleport(0, 3, 0);
+    g.nestParent(false);
+    for (let i = 0; i < 400 && !g.nest().broken; i++) g.advance(6);
+    const broken = g.nest();
+    g.nestParent(true);
+    g.advance(12);
+    return { broken, after: g.nest(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
+  });
+  expect(r.broken.broken).toBe(true);
+  expect(r.broken.pecked).toBeGreaterThanOrEqual(5);
+  expect(r.after.guarded).toBe(0);
+  expect(r.goals).not.toContain('egg');
+  expect(errors).toEqual([]);
+});
+
+test('nosing the drift seaweed to the drying cormorant: it comes down for it, carries it to its nest and displays over it', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const r = await page.evaluate(() => {
+    const g = window.__beach!;
+    const w = g.seaweed();
+    const start = { x: w.x, z: w.z, depth: g.depth(w.x, w.z), state: w.state, drying: w.cormorant.drying };
+    // Swimming up behind it, then on toward the point and the cormorant, the clump caught on its snout.
+    const c = w.cormorant;
+    const aim = Math.atan2(c.x - w.x, c.z - w.z);
+    g.teleport(w.x - Math.sin(aim) * 0.12, w.z - Math.cos(aim) * 0.12, aim, -0.03);
+    let seen = '';
+    for (let i = 0; i < 240 && g.seaweed().state !== 'nest'; i++) {
+      if (g.seaweed().state === 'adrift') g.setInput({ move: { x: 0, y: 1 } }, 6);
+      g.advance(6);
+      const st = g.seaweed().state;
+      const mark = st === 'display' ? 'D' : st[0];
+      if (!seen.endsWith(mark)) seen += mark;
+    }
+    const displayed = g.seaweed();
+    g.advance(240);
+    return { start, seen, displayed, after: g.seaweed(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id), birds: g.birdGoals() };
+  });
+  expect(r.start.state).toBe('adrift');
+  expect(r.start.depth).toBeGreaterThan(0.02);
+  expect(r.start.drying).toBe(true);
+  // Pushed, fetched, carried, displayed over, left in the nest.
+  expect(r.seen).toBe('afcDn');
+  expect(r.displayed.given).toBe(1);
+  expect(r.displayed.shoves).toBeGreaterThan(0);
+  expect(r.goals).toContain('gift');
+  // Back on its rock, drying its wings again, the seaweed on the lava by it.
+  expect(r.after.cormorant.drying).toBe(true);
+  expect(Math.hypot(r.after.x - r.after.cormorant.x, r.after.z - r.after.cormorant.z)).toBeLessThan(0.15);
   expect(errors).toEqual([]);
 });
 

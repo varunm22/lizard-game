@@ -685,7 +685,15 @@ export interface BeachTestHooks
   birdTrips(): { kind: string; state: string; under: number; x: number; y: number; z: number; /** How far (m) each part of its solid body is from its feet. */ solid: number[] }[];
   /** The ellipses the swimming penguins follow (middle and half-widths, m). */
   swimLoops(): { x: number; z: number; rx: number; rz: number }[];
-  birdGoals(): { penguin: boolean; cormorant: boolean };
+  birdGoals(): { egg: boolean; gift: boolean };
+  /** The penguin's egg and the crab after it (lurking, creeping up, pecking at the egg, running off). */
+  nest(): { state: string; x: number; z: number; egg: { x: number; z: number }; broken: boolean; guarded: number; scares: number; pecked: number };
+  /** Hold the nesting penguin home (true) or away (false) whatever its trip, or let it go by its trip (null). */
+  nestParent(home: boolean | null): void;
+  /** The drift seaweed (adrift, being fetched, carried, displayed over, in the nest) and the drying cormorant. */
+  seaweed(): { state: string; x: number; y: number; z: number; shoves: number; given: number; cormorant: { x: number; z: number; drying: boolean; courting: number } };
+  /** Put the seaweed back adrift at (x, z). */
+  placeSeaweed(x: number, z: number): void;
   /** The island's bars, as the lagoon's. */
   vitals(): { health: number; warmth: number; fullness: number; air: number; down: boolean; downBy: string | null };
   setVitals(v: Partial<{ health: number; warmth: number; fullness: number; air: number; frozen: boolean }>): void;

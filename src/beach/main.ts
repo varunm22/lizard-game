@@ -43,6 +43,9 @@ import { beachAlgaeSites, beachPlants, buildBeachProps } from './props';
 import { loadSeaLionKit } from './sealionBody';
 import { SeaLions } from './sealions';
 import { Birds } from './birds';
+import { Seaweed } from './seaweed';
+import { Nest } from './nest';
+import crabUrl from '../assets/crab.glb?url';
 import { displayNod, DISPLAY_TIME, EASE, OLD_ROCK, Rivals, RIVALS, SURGE, WIN } from './rivals';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
@@ -120,6 +123,16 @@ export async function beach() {
     },
   );
   // The rival males in their breeding colours, each a little different; the females plain and smaller-looking, duller.
+  // The penguin's egg on the point, and the crab that's after it.
+  const nest = await Nest.load(crabUrl, scene, (x, z) => {
+    const hit = world.castRay(new RAPIER.Ray({ x, y: 2, z }, down), 4, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, SURFACE_ONLY, undefined, player.body);
+    return Math.max(terrainHeight(x, z), hit ? 2 - hit.timeOfImpact : -Infinity);
+  });
+  birds.nest = nest;
+  /** Tests: the penguin on its nest or away, whatever its trip says (null: as its trip says). */
+  let nestParent: boolean | null = null;
+  // The drift seaweed off the point, for the drying cormorant's nest.
+  birds.seaweed = new Seaweed({ green: kit.geometry.get('algae_green')!, red: kit.geometry.get('algae_red')! }, scene, player);
   const rivalModels: LizardModel[] = [];
   for (const r of RIVALS) {
     const m = await LizardModel.load(lizardUrl);
@@ -201,6 +214,8 @@ export async function beach() {
   };
   run.onReset = () => {
     startBars();
+    if (birds.seaweed?.state === 'adrift') birds.seaweed.reset();
+    nest.reset();
     hud.message(null);
     messageLeft = null;
     followCam.yaw = START.yaw;
@@ -250,7 +265,7 @@ export async function beach() {
   };
 
   const hooks = createBeachHooks({
-    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, display, playerDisplay: () => displayT,
+    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent: (home: boolean | null) => (nestParent = home), display, playerDisplay: () => displayT,
     setInput: (i, forSteps = 0) => {
       forcedInput = i;
       forcedSteps = forSteps;
@@ -275,6 +290,7 @@ export async function beach() {
     sealions.step(dt);
     rivals.step(dt);
     birds.step(dt);
+    nest.step(dt, nestParent ?? birds.trips[0].state === 'ashore', player.feetAt(1, tickFeet), free() && !wounds.down);
     player.feetAt(1, tickFeet);
     climate.step(dt);
     const moving = input.move.x !== 0 || input.move.y !== 0;
@@ -319,6 +335,7 @@ export async function beach() {
     sealions.update(alpha, frameDt, camera.position);
     rivals.update(alpha, frameDt, camera.position);
     birds.update(alpha, camera.position);
+    nest.update(alpha, frameDt, camera.position);
     algae.update(frameDt);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);

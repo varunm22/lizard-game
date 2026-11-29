@@ -13,7 +13,7 @@ const objectiveKey = (level: Level) => `lizard-objective-${level}`;
 const OLD_FINISH_GOAL: Partial<Record<Level, string>> = { dunes: 'shore', lagoon: 'cross', tunnels: 'out', beach: 'chosen' };
 
 /** Goals a stage has dropped since (part of its objective now), left out if an old visit saved them. */
-const RETIRED_GOALS: Partial<Record<Level, string[]>> = { beach: ['ashore', 'claim'] };
+const RETIRED_GOALS: Partial<Record<Level, string[]>> = { beach: ['ashore', 'claim', 'cormorant', 'penguin'] };
 
 function read(level: Level): string[] {
   try {
