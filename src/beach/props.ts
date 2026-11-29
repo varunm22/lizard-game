@@ -10,7 +10,7 @@ import type { Placement as PlantPlacement } from '../world/plants';
 import type { Kit } from '../lagoon/props';
 import {
   BEACH_EDGE, beachLava, BULL_BEAT, COWS, CORMORANT_ROCKS, DISPLAY_ROCKS, FEMALE_SPOTS, fieldZ, PENGUIN_ROCKS, pointX, PUPS, shoreZ, START, SULK_SPOTS,
-  TIDE_POOLS, westX,
+  REEFS, TIDE_POOLS, westX,
 } from './layout';
 
 /**
@@ -300,11 +300,21 @@ export function beachPlants(open: (x: number, z: number) => boolean): PlantPlace
   return out;
 }
 
+/** The share of the waterline sites kept along the rock's edge to the sea and round the start reef: a sparse fringe, so a meal means diving (the tide pools keep all theirs). */
+const EDGE_KEEP = 0.25;
+
+/** A fixed pseudo-random number in [0, 1) for a spot. */
+function spotHash(x: number, z: number): number {
+  const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+
 /**
  * Where the beach's algae grow: the island's sea lettuce and red turf, on the lava where it runs
  * into the water (the west shore, the point, round the tide pools and the reef the lizard comes in
- * on). Most in the splash zone just above the water, the way marine iguanas graze the exposed
- * intertidal rock at low tide, so the lizard can eat standing dry rather than chilling in the water.
+ * on), in the splash zone just above the water, the way marine iguanas graze the exposed intertidal
+ * rock at low tide. Round the tide pools they're thick; along the edge to the sea and round the
+ * start reef only a sparse fringe (`EDGE_KEEP`), so a proper meal means diving.
  */
 export function beachAlgaeSites(): { first: AlgaePlacement[]; spare: AlgaePlacement[] } {
   const rand = rng(SEED + 13);
@@ -312,23 +322,25 @@ export function beachAlgaeSites(): { first: AlgaePlacement[]; spare: AlgaePlacem
   const spare: AlgaePlacement[] = [];
   const taken: THREE.Vector3[] = [];
   const e = 0.01;
-  const onLava = (x: number, z: number) => {
+  // `keep`: the share of sites kept, by a hash of the spot (no random numbers, so the rest stay put).
+  const onLava = (x: number, z: number, keep = 1) => {
     const y = terrainHeight(x, z);
     const depth = WATER_Y - y;
     if (depth < -0.016 || depth > 0.06 || beachLava(x, z) < 0.3) return;
     const position = new THREE.Vector3(x, y - 0.001, z);
     if (taken.some((p) => p.distanceToSquared(position) < 0.04 * 0.04)) return;
     taken.push(position);
+    if (spotHash(x, z) >= keep) return;
     const n = new THREE.Vector3(terrainHeight(x - e, z) - terrainHeight(x + e, z), 2 * e, terrainHeight(x, z - e) - terrainHeight(x, z + e)).normalize();
     (rand() < 0.55 ? first : spare).push(algaeSite((r) => (r < 0.55 ? 'red' : 'green'), position, n, rand));
   };
   for (let i = 0; i < 2000; i++) {
     const z = range(-4.8, 1.5);
-    onLava(westX(z) + range(-0.3, 0.12), z);
+    onLava(westX(z) + range(-0.3, 0.12), z, EDGE_KEEP);
   }
   for (let i = 0; i < 2000; i++) {
     const z = range(-4.8, 0);
-    onLava(pointX(z) + range(-0.12, 0.3), z);
+    onLava(pointX(z) + range(-0.12, 0.3), z, EDGE_KEEP);
   }
   for (const pool of TIDE_POOLS)
     for (let i = 0; i < 150; i++) {
@@ -339,7 +351,39 @@ export function beachAlgaeSites(): { first: AlgaePlacement[]; spare: AlgaePlacem
   for (let i = 0; i < 400; i++) {
     const a = rand() * 2 * Math.PI;
     const d = START.r + range(-0.12, 0.14);
-    onLava(START.x + Math.cos(a) * d, START.z + Math.sin(a) * d);
+    onLava(START.x + Math.cos(a) * d, START.z + Math.sin(a) * d, EDGE_KEEP);
+  }
+
+  // Under the water, out of reach from the rock: the drowned reef knobs' tops and the shore ledges'
+  // sides as they drop off. Most of the beach's algae, so a proper meal means diving for it. Their
+  // own random numbers, so the sites above are where they always were.
+  const deep = rng(SEED + 14);
+  const under = (x: number, z: number) => {
+    const y = terrainHeight(x, z);
+    const depth = WATER_Y - y;
+    if (depth < 0.065 || depth > 0.2 || beachLava(x, z) < 0.5) return;
+    const position = new THREE.Vector3(x, y - 0.001, z);
+    if (taken.some((p) => p.distanceToSquared(position) < 0.035 * 0.035)) return;
+    taken.push(position);
+    const n = new THREE.Vector3(terrainHeight(x - e, z) - terrainHeight(x + e, z), 2 * e, terrainHeight(x, z - e) - terrainHeight(x, z + e)).normalize();
+    if (n.y < 0.5) return;
+    // Sea lettuce mostly, deeper down; some red turf.
+    (deep() < 0.6 ? first : spare).push(algaeSite((r) => (r < 0.3 ? 'red' : 'green'), position, n, deep));
+  };
+  const span = (a: number, b: number) => a + (b - a) * deep();
+  for (const reef of REEFS.slice(1))
+    for (let i = 0; i < 120; i++) {
+      const a = deep() * 2 * Math.PI;
+      const d = (reef.r + 0.05) * Math.sqrt(deep());
+      under(reef.x + Math.cos(a) * d, reef.z + Math.sin(a) * d);
+    }
+  for (let i = 0; i < 600; i++) {
+    const z = span(-5.5, shoreZ(westX(-3)) - 0.9);
+    under(westX(z) + span(0, 0.6), z);
+  }
+  for (let i = 0; i < 600; i++) {
+    const z = span(-5.5, -3.2);
+    under(pointX(z) + span(-0.6, 0), z);
   }
   return { first, spare };
 
