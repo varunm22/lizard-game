@@ -46,19 +46,29 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   on his stretch or within `ALARM_REACH` of her, from any distance, `ALARM_REACH` further up the sand. The bull's hit and a pup's nudge only count when its forebody
   (head, neck or chest capsules) actually touches the lizard's body (`touching`, skin to skin), not a distance to its middle.
 - **Rival males and females** (`rivals.ts`): each an `Npc`, a `PlayerController` + `LizardVisual`
-  driven by an `InputState` like the island's iguanas. A male warns a lizard within `WARN` of his
-  rock, displaying (`displayNod`, three head-bobs) every 1.8 s; a display back (B, gamepad Y) within
-  `ANSWER` counts an exchange; after `backDown` exchanges (2 young, 4 seasoned, never the old male)
-  he retreats to sulk for `SULK` s, then comes back. Within `CONTACT` it's a shoving match: both are
-  locked head to head and moved by `carry`, the run holds the lizard's input (`BeachRun.held`); he
-  surges (`SURGE`) and eases (`EASE`); holding forward pushes `PLAYER_PUSH`, and a butt (Space, only
-  counted while he eases) adds `BUTT`, both times `vigour(warmth)`. `WIN` either way ends it. The old
+  driven by an `InputState` like the island's iguanas. There is no display button and nothing
+  locks the lizard in: the face-off runs on ordinary movement. A male warns a lizard within `WARN`
+  of his rock, displaying (`displayNod`, three head-bobs) every 1.8 s, escalating as it holds its
+  ground the way real males do (`Npc.level`: bobs, then push-ups too, `displayRear` on
+  `LizardModel.rear`, the chest lifted on straightened forelegs; then turned side-on while he
+  displays). Standing still and facing him (`FACE`), the lizard bobs back on its own
+  (`Rivals.playerDisplayT`, mirroring his level) from `ANSWER_AFTER` into his display; held still to
+  the end it's an exchange, any movement first a flinch (event `'flinched'`, nothing counted). After
+  `backDown` exchanges (2 young, 4 seasoned, never the old male) he slinks off flat (`Npc.flat`, head
+  low) to sulk for `SULK` s, then comes back. Walking on into him, facing him, within `CONTACT` starts
+  a shoving match: head to head, both moved by `carry` (the lizard's forward step goes into the
+  match instead); he surges (`SURGE`) and eases (`EASE`); walking on pushes `PLAYER_PUSH`, and a
+  lunge (run pressed, only counted while he eases) adds `BUTT`, both times `vigour(warmth)`. `WIN`
+  either way ends it, pushed back he butts the lizard off (`bump`); and not pushing on for
+  `YIELD_TIME` or turning `YIELD_TURN` off him is giving in (event `'yielded'`, a loss, his rock his).
+  A male touching a lizard that isn't pushing back (it stood still, or he caught it up) butts it
+  aside (`contact`, `bump`), never a match. The old
   male (push 2.4) can't be shoved: after one display he comes off his rock and chases the lizard at a
   walk (`chase`, `CHASE_PACE`) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
   passes. Charged by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
   away for the run. Standing on a vacant rock for `CLAIM_TIME` claims it; seeing off the male who
   comes back for it counts as `defended` (a goal). Only the old male's rock (`OLD_ROCK`, the middle,
-  nearest them) brings a female over; two displays to her (`COURTSHIP`) and she chooses the lizard:
+  nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the shove
   is weak (`vigour`, down to 0.4).
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins

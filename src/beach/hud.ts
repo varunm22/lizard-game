@@ -1,5 +1,5 @@
 /**
- * The beach's own bits of screen, beside the run's (`createDunesHud`): the shoving bar while locked
+ * The beach's own bits of screen, beside the run's (`createDunesHud`): the shoving bar while
  * head to head with a rival (how far each has pushed, and when he eases off for a butt), and a ring
  * filling as the lizard claims a vacant rock.
  */
@@ -47,7 +47,7 @@ export function createBeachHud(): BeachHud {
       if (easing === lastEasing) return;
       lastEasing = easing;
       hint.classList.toggle('butt', easing);
-      hint.textContent = easing ? 'He eases off: Space to butt!' : 'Hold W to push back';
+      hint.textContent = easing ? 'He eases off: lunge (Shift)!' : 'Push on into him, or back off to give in';
     },
     claim(t) {
       ring.classList.toggle('show', t !== null);

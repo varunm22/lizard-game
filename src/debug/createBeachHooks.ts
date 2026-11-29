@@ -34,7 +34,6 @@ interface BeachHookContext {
   birds: Birds;
   vitals: Vitals;
   wounds: Wounds;
-  display: () => void;
   playerDisplay: () => number;
   setInput: BeachTestHooks['setInput'];
   viewFrom: BeachTestHooks['viewFrom'];
@@ -153,6 +152,8 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
         exchanges: r.exchanges,
         displaying: r.npc.displaying,
         challenging: r.challenging,
+        level: r.npc.level,
+        flat: r.npc.flat,
       })),
       owner: [...rivals.owner],
       match: rivals.match && { rival: rivals.rivals.indexOf(rivals.match.rival), push: rivals.match.push, t: rivals.match.t },
@@ -167,7 +168,6 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
       chosen: rivals.chosen,
       playerDisplay: ctx.playerDisplay(),
     }),
-    display: () => ctx.display(),
     rivalTo: (i, state) => (state === 'routed' ? rivals.rout(i) : rivals.send(i, state)),
     placeRival: (i, x, z, yaw) => {
       const n = rivals.rivals[i].npc;
