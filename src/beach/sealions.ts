@@ -272,6 +272,8 @@ export class SeaLions {
       const cow = add('Cow', c.x, c.z, c.yaw, i);
       cow.body.lift = c.lift;
       cow.body.rest = c.lift > 0 ? 0 : 0.8;
+      // Lying, each curls round a little in a crescent, some one way and some the other.
+      cow.body.curl = i % 2 ? -0.9 : 0.8;
       // Her solid body follows how she lies or sits.
       cow.body.pose();
       cow.syncBody(true);

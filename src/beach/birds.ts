@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGltf } from '../render/gltf';
 import { toonify } from '../render/toon';
-import { FreeRig, turn } from '../render/freePose';
+import { aimFlat, FreeRig, turn } from '../render/freePose';
 import { WATER_Y } from '../world/shore';
 import { terrainHeight } from '../world/terrain';
 import type RAPIER from '@dimforge/rapier3d';
@@ -69,6 +69,12 @@ const DRY_TIME = 12;
 
 const q = new THREE.Quaternion();
 const v = new THREE.Vector3();
+const I = new THREE.Quaternion();
+const wingTo = new THREE.Vector3();
+const wingUp = new THREE.Vector3();
+/** A cormorant's wings at rest (model space, from assets-src/cormorant.py): along each, and its outer face. */
+const WING_REST = { _L: new THREE.Vector3(0.005, -0.02, -0.028), _R: new THREE.Vector3(-0.005, -0.02, -0.028) };
+const WING_FACE = { _L: new THREE.Vector3(1, 0.15, -0.05).normalize(), _R: new THREE.Vector3(-1, 0.15, -0.05).normalize() };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (k: number) => k * k * (3 - 2 * k);
 
@@ -631,14 +637,17 @@ export class Birds {
     for (const [s, side] of [['_L', 1], ['_R', -1]] as const) {
       // Wings: folded tight (they're no use in the water), half open for balance scrambling out,
       // held out from the sides to dry, shivered now and then.
-      const shiver = b.drying ? 0.06 * Math.sin(t * 7) * Math.max(0, Math.sin(t * 0.4)) : 0;
-      if (b.drying) rig.chain('wing' + s, 'body', turn(q, 0.95 + shiver, -side * (1.2 + shiver), side * 0.5));
-      else if (b.balance > 0.01 || b.courting > 0.01) {
-        // Half open for balance; displaying, raised and quivering.
-        const open = Math.max(b.balance, b.courting * (0.8 + 0.12 * Math.sin(t * 9)));
-        rig.chain('wing' + s, 'body', turn(q, 0.45 * open, -side * 0.8 * open, side * 0.3 * open));
-      }
-      else rig.chain('wing' + s, 'body', q.identity());
+      // Spread to dry, the stubs are held straight out from the shoulders, a little back and
+      // drooping, their upper side turned back to the sun; now and then they shiver.
+      const shiver = b.drying ? 0.08 * Math.sin(t * 9) * Math.max(0, Math.sin(t * 0.4)) ** 4 : 0;
+      const open = b.drying ? 1 : Math.max(b.balance, b.courting * (0.8 + 0.12 * Math.sin(t * 9)));
+      if (open > 0.01) {
+        const droop = b.drying ? 0.32 + 0.05 * Math.sin(t * 0.7 + side) : 0.6;
+        wingTo.set(side, -droop + shiver, -0.35 - 0.25 * (1 - open));
+        wingUp.set(-side * 0.25, 0.35, -1);
+        aimFlat(q, WING_REST[s], WING_FACE[s], wingTo, wingUp);
+        rig.chain('wing' + s, 'body', q.slerp(I, 1 - open));
+      } else rig.chain('wing' + s, 'body', q.identity());
       // Feet: swimming, both kick back together behind it (cormorants swim with their feet);
       // walking, stepping one then the other.
       const back = f < 0.25 ? ease(f / 0.25) : f < 0.72 ? 1 : 1 - ease((f - 0.72) / 0.28);

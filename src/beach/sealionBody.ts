@@ -128,6 +128,8 @@ export class SeaLionBody {
   jaw = 0;
   /** Lying, the head down on the sand (1) or held up (0). */
   rest = 0;
+  /** Lying, how far its body curls round to the left (+) or right (-), the way a resting sea lion lies in a crescent (about -1..1). */
+  curl = 0;
   private phase: number;
   /** Where its fore-flippers are in their beat, swimming: 1 at the end of the power stroke down and back. */
   get beat() {
@@ -137,6 +139,7 @@ export class SeaLionBody {
   /** Rest lengths of each fore-flipper's two bones, and the blade. */
   private arm: number;
   private fore: number;
+  private footLen: number;
   private bladeDir = new Map<string, THREE.Vector3>();
   private footDir = new Map<string, THREE.Vector3>();
 
@@ -153,6 +156,7 @@ export class SeaLionBody {
     const r = (n: string) => this.rig.rest(n);
     this.arm = r('fore_L').distanceTo(r('arm_L'));
     this.fore = r('hand_L').distanceTo(r('fore_L'));
+    this.footLen = 0.17 * k.length;
     for (const [s] of SIDES) {
       // Each blade's rest direction, from the bone's own rest turn (bones point along their +Y).
       this.bladeDir.set(s, this.boneDir('hand' + s));
@@ -186,22 +190,32 @@ export class SeaLionBody {
     const ph = this.phase;
     const heave = Math.sin(ph) * g;
     const breathe = Math.sin(this.breath * 1.6) * 0.02;
-    // Spine: propped, the hindquarters and belly stay on the sand and the body curves up through
-    // the chest onto the fore-flippers, the neck high (each turn below adds to its parent's);
-    // heaving as it galumphs, level in the water.
-    const hipUp = 0.04 * heave * (1 - sw);
-    const spineUp = (0.07 * lift + 0.08 * heave) * (1 - sw) + 0.03 * Math.sin(ph) * sw + breathe;
-    const chestUp = (0.62 * lift + 0.1 * heave) * (1 - sw) + 0.05 * Math.sin(ph + 0.6) * sw;
-    const neckUp = 0.55 * lift - 0.2 * this.rest * (1 - lift) + 0.15 * g - 0.05 * sw - 0.1 * heave;
-    const headUp = -1.12 * lift + 0.1 * this.rest * (1 - lift) - 0.1 * g + this.nod;
+    // A walk is a lateral sequence: the body flexes side to side with each fore-flipper's step and the
+    // neck swings the other way for balance, the head bobbing twice a stride.
+    const sway = Math.sin(ph) * g * (1 - sw);
+    const bob = Math.sin(ph * 2) * g * (1 - sw);
+    // Spine: propped, the hindquarters and belly stay on the sand and the back curves up through the
+    // ribs to a chest held high over straight fore-flippers, the thick neck rising out of it and the
+    // head held level. Each turn below adds to its parent's, so keep the low ones small (a big turn
+    // at the hips lifts the whole body off the sand like a plank). Walking, it's half propped and
+    // heaves; level in the water.
+    const up = Math.max(lift, 0.55 * g) * (1 - sw);
+    const hipUp = (-0.04 * up + 0.04 * heave) * (1 - sw);
+    const spineUp = 0.18 * up + 0.06 * heave * (1 - sw) + 0.03 * Math.sin(ph) * sw + breathe;
+    const chestUp = 0.84 * up + 0.08 * heave * (1 - sw) + 0.05 * Math.sin(ph + 0.6) * sw;
+    const neckUp = 0.3 * up - 0.2 * this.rest * (1 - lift) + 0.1 * g - 0.05 * sw - 0.06 * bob;
+    const headUp = -1.15 * up + 0.1 * this.rest * (1 - lift) - 0.05 * g + 0.08 * bob + this.nod;
     const bodyYaw = this.look * 0.15;
     const hipsAt = v.copy(rig.rest('hips'));
-    hipsAt.y += 0.004 * L * Math.max(0, heave);
-    rig.chain('hips', null, turn(q, hipUp, 0, 0), hipsAt);
-    rig.chain('spine', 'hips', turn(q, spineUp, bodyYaw * 0.4));
-    rig.chain('chest', 'spine', turn(q, chestUp, bodyYaw * 0.6));
-    rig.chain('neck', 'chest', turn(q, neckUp, this.look * 0.45));
-    rig.chain('head', 'neck', turn(q, headUp, this.look * 0.55));
+    // Walking, a sea lion carries its weight on all four flippers, the hind ones turned forward under
+    // the pelvis, so the hips and belly come up off the sand (a seal would drag them).
+    hipsAt.y += L * (0.055 * g * (1 - sw) + 0.008 * Math.max(0, heave));
+    const curl = this.curl * (1 - lift) * (1 - g) * (1 - sw);
+    rig.chain('hips', null, turn(q, hipUp, -0.06 * sway - 0.12 * curl, 0.03 * sway), hipsAt);
+    rig.chain('spine', 'hips', turn(q, spineUp, bodyYaw * 0.4 + 0.1 * sway + 0.14 * curl));
+    rig.chain('chest', 'spine', turn(q, chestUp, bodyYaw * 0.6 + 0.08 * sway + 0.16 * curl, -0.05 * sway));
+    rig.chain('neck', 'chest', turn(q, neckUp, this.look * 0.45 - 0.16 * sway + 0.22 * curl));
+    rig.chain('head', 'neck', turn(q, headUp, this.look * 0.55 - 0.06 * sway));
     rig.chain('jaw', 'head', turn(q, -this.jaw));
 
     for (const [s, side] of SIDES) {
@@ -241,7 +255,12 @@ export class SeaLionBody {
       const footRest = this.footDir.get(s)!;
       const hindStep = Math.sin(ph + (side > 0 ? Math.PI * 0.5 : Math.PI * 1.5));
       dir.copy(footRest).applyQuaternion(rig.turn.get('hips')!);
-      dir.lerp(flat.set(side * 0.55, -0.15, 0.8 + 0.3 * hindStep).normalize(), g).normalize();
+      // Walking, each foot reaches forward under the hips, flat on the sand, stepping in turn.
+      ankle.y = Math.max(ankle.y, 0.01 * L);
+      const reachDown = Math.max(-0.95, Math.min(0, (0.004 * L + 0.012 * L * Math.max(0, -hindStep) - ankle.y) / this.footLen));
+      dir.lerp(flat.set(side * 0.3, 0, 0.9 + 0.25 * hindStep).normalize().multiplyScalar(Math.sqrt(1 - reachDown * reachDown)).setY(reachDown), g).normalize();
+      // Sitting up, the hind flippers turn out to the sides, the way a sitting sea lion splays them.
+      dir.lerp(flat.set(side * 0.85, -0.12, -0.25).normalize(), 0.55 * Math.max(0, lift - g) * (1 - sw)).normalize();
       if (sw > 0) dir.lerp(flat.set(side * 0.12, -0.05, -1).normalize(), sw).normalize();
       ankle.y = Math.max(ankle.y, 0.01 * L);
       rig.place('foot' + s, ankle, aimFlat(q, footRest, UP, dir, sw > 0.5 ? w.set(side, 0, 0) : UP));

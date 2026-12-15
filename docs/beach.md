@@ -19,12 +19,18 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
 ## Creatures
 
 - **Sea lions** (`sealions.ts`, `sealionBody.ts`, model `assets-src/sea_lions.py`): three rigs in
-  one GLB (cow 0.30 m, bull 0.44 m, pup 0.17 m: a fifth of real size, the tortoise's convention). A
-  free rig (`render/freePose.ts`) posed each frame from a few numbers: `lift` (lying to propped up),
-  `gait` (galumphing, the hind flippers turned forward), `swim` (fore-flippers beating), `look`,
-  `nod`, `jaw`. Propped up, the hindquarters and belly stay on the sand and the body curves up
-  through the chest (the spine turns add up down the chain, so a big turn low down lifts the whole
-  body off the sand like a plank). Ashore each lies along the slope under it (`SeaLion.tilt`, level
+  one GLB (cow 0.30 m, bull 0.44 m, pup 0.17 m: a fifth of real size, the tortoise's convention),
+  built front-heavy like the real animal (girth in the chest and shoulders, a long thick neck, slim
+  hips), with whisker pads and whiskers, long leathery fore-flippers with digit ridges, five-toed
+  scalloped hind flippers, and the coat painted in vertex colours (countershaded, mottled, dark eye
+  rings and nose). A free rig (`render/freePose.ts`) posed each frame from a few numbers: `lift`
+  (lying to propped up), `gait` (walking), `swim` (fore-flippers beating), `look`, `nod`, `jaw`,
+  `curl` (lying in a crescent). Propped up, the hindquarters and belly stay on the sand and the
+  body rises steeply through the chest onto straight fore-flippers, the hind flippers splayed (the
+  spine turns add up down the chain, so a big turn low down lifts the whole body off the sand like
+  a plank; the spine-to-chest weights blend over a long stretch so the back curves rather than
+  kinks). Walking, a sea lion is up on all four flippers, the hind ones turned forward under the
+  hips, the body swaying side to side with each step and the neck swinging against it. Ashore each lies along the slope under it (`SeaLion.tilt`, level
   afloat). Its solid body is one capsule across the trunk per slice, rump to head, fitted at load to
   the mesh's trunk vertices (`fitParts`, flippers left out) and moved each step to where the pose put
   that slice (`partAt`); all on one kinematic body in `ANIMAL_GROUP`, like every creature's `SolidBody` (solid; the lizard can climb on).
@@ -61,7 +67,11 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   nearest them) brings a female over; two displays to her (`COURTSHIP`) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the shove
   is weak (`vigour`, down to 0.4).
-- **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
+- **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`; each body is one
+  piece lofted tail to bill along a curve, `rigged.curve_loft`, painted in vertex colours: the
+  penguin's thin white face line, collar, chest band and speckles; the cormorant's scaled brown
+  back, ragged stub wings, turquoise eye and hooked bill; the drying cormorant holds its wings
+  straight out from the shoulders, `WING_REST`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its
   species does: down to the water's edge or the top of a drop to it (`plan`), the penguin waddling
