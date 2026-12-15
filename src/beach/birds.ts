@@ -344,6 +344,8 @@ class Trip {
         if (off && !clear(off)) off = clear(off * 0.5) ? off * 0.5 : 0;
         this.last.copy(b.pos);
         b.pos.set(p.x + ox * off, WATER_Y - floatAt, p.z + oz * off);
+        // Deep, it skims over the bottom where it shelves up rather than swimming into it.
+        b.pos.y = Math.max(b.pos.y, Math.min(WATER_Y - sp.float, surface(b.pos.x, b.pos.z) + 0.012));
         // A cormorant springs up and forward to dive, arching over headfirst.
         if (cormorant) {
           b.plunge = this.diveLeft > sp.dive - 0.55 ? Math.sin(((sp.dive - this.diveLeft) / 0.55) * Math.PI) : 0;

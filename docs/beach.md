@@ -16,6 +16,18 @@ onto), the rivals' sulking spots and the females at its back. West a rocky lava 
 east a lava point (`pointX`) with tide pools, where the penguins and cormorants stand. The terrain
 uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the whole stage as sea.
 
+The lava is Española's old jointed basalt, not smooth flows: `lavaBlocks` cracks it into slabs
+about 24 cm across (`joints`, a jittered grid of block centres) standing up to 2.2 cm proud and
+tilted each its own way, sloping into the joints so the ground stays continuous, with finer
+fractures across them; the detail fades out past the walls (`detail`). `beachColour` gives each block
+its own grey (some rusty brown), weathers its high side grey, darkens the joints (sand-filled near the
+beach), adds a salt crust a hand above the waterline, grey-white lichen on the field and guano under
+the birds, and keeps a crisp edge where rock meets sand. The sand has swash lines, flipper-printed
+haul-out tracks up from the sea to each cow (`tracks`), lava grit by the rock, and ripples under the
+water (height and colour). The rise behind the field is dusty scrub. Props add rounded shore boulders
+(their own random stream, `SEED + 11`, so nothing else moves) and drawn-only cobble drifts on the sand
+along the lava's edge.
+
 ## Creatures
 
 - **Sea lions** (`sealions.ts`, `sealionBody.ts`, model `assets-src/sea_lions.py`): three rigs in
