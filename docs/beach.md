@@ -30,7 +30,14 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   spine turns add up down the chain, so a big turn low down lifts the whole body off the sand like
   a plank; the spine-to-chest weights blend over a long stretch so the back curves rather than
   kinks). Walking, a sea lion is up on all four flippers, the hind ones turned forward under the
-  hips, the body swaying side to side with each step and the neck swinging against it. Ashore each lies along the slope under it (`SeaLion.tilt`, level
+  hips, the body swaying side to side with each step and the neck swinging against it. Charging,
+  the bull gallops (`run`, 0..1): a transverse gallop with the hind flippers landing together and
+  the fore-flippers just out of step, the spine arching (hind feet swung under the belly) and
+  extending (fore-flippers reaching out) each bound, the whole body rising and falling, stretched
+  out low with the neck reaching forward and the head bobbing up and down. Swimming, the
+  fore-flippers fly: a power stroke down and back that ends pressed to the sides (`POWER` of
+  `STROKE_TIME`), a glide, then a recovery out to the sides; the hind flippers trail together as a
+  rudder, and `bend` curves the body round a turn from hips to head. `beat` is the stroke's pulse. Ashore each lies along the slope under it (`SeaLion.tilt`, level
   afloat). Its solid body is one capsule across the trunk per slice, rump to head, fitted at load to
   the mesh's trunk vertices (`fitParts`, flippers left out) and moved each step to where the pose put
   that slice (`partAt`); all on one kinematic body in `ANIMAL_GROUP`, like every creature's `SolidBody` (solid; the lizard can climb on).
@@ -41,7 +48,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   surfacing every `DIVE_TIME` to breathe for `BREATH_TIME`. `under` blends floating to swimming deep.
   A lizard on his stretch within `NOTICE` gets a
   rear-and-bark (`REAR_TIME`, HUD "watched") then a charge (`CHARGE_SPEED`, slow to turn,
-  `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` takes
+  `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` (a snapping lunge) takes
   `VITALS.bullHit` (cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
   without a hit counts as dodged. He won't charge into his own cows: anything within `COW_SHELTER`
   of a cow (past half her length) is left alone (`sheltered`). A rival male out on his stretch is
@@ -76,7 +83,11 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its
   species does: down to the water's edge or the top of a drop to it (`plan`), the penguin waddling
   and hopping in headfirst, the cormorant leaning out and sliding in breast first. At sea they swim
-  an oval kept clear of rock and dive now and then; the cormorant rides low, back awash, neck up in
+  an oval kept clear of rock, meandering off it in long smooth curves where the water's open
+  (`room` is judged ahead, so they ease back before rock comes under them), heading, banking into
+  their turns (`bank`) and climbing (`climb`) from how they actually move. The penguin dives now and
+  then; the cormorant forages, mostly under water (8 s dives with a few seconds' breather between,
+  each started with a leap up and over headfirst, `plunge`), its neck leading into its turns. At the surface it rides low, back awash, neck up in
   an S, kicking with both feet together, wings folded. Under water the cormorant zooms: burst-and-glide
   strokes of both feet together (a quick stroke back, a glide with the feet stretched behind, a recovery;
   after the great cormorant's 1.6 Hz cycle, J Exp Biol 207:2101), surging with each, the body a little
