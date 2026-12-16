@@ -42,7 +42,7 @@ from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import srgb  # noqa: E402
-from props import MeshBuilder, blob, make_object, mix, path, tube  # noqa: E402
+from props import MeshBuilder, blob, clump, leaves, make_object, mix, path, tube  # noqa: E402
 from reef import fish  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'assets', 'lagoon.glb')
@@ -59,6 +59,7 @@ C = {
     'bm_bark': srgb('#4a4640'),
     'bm_leaf': srgb('#5f7a52'),
     'bm_leaf_light': srgb('#8ca37a'),
+    'bm_under': srgb('#b9bfa6'),
     'pneu': srgb('#6e6152'),
     'pneu_tip': srgb('#a39886'),
     'propagule': srgb('#4f6a2a'),
@@ -103,6 +104,42 @@ def root_colour(co, s):
     return mix(c, C['barnacle'], 0.35 * max(0.0, 1 - abs(z - 0.035) / 0.015))
 
 
+def skip_blob(rng):
+    """The random draws one old faceted leaf blob made (12 vertices, 20 faces), so that what the
+    shared generator makes afterward stays as it was."""
+    for _ in range(32):
+        rng.random()
+
+
+# Leaf colours: (dark, light, accent, accent share). Red mangrove: deep glossy green, a few old
+# leaves yellowing. Black mangrove: dull grey-green above, the pale felted undersides showing.
+RED_LEAF = ('leaf', 'leaf_light', 'leaf_yellow', 0.06)
+BLACK_LEAF = ('bm_leaf', 'bm_leaf_light', 'bm_under', 0.3)
+
+
+def foliage(mb, rng, places, crown, seed, kind, leaf_len, count, flat=0.72):
+    """A crown of soft, lumpy leaf clumps at `places` ((centre, size)), lit as one mass from
+    `crown`, its skin broken up by single leaves (props.py's `clump` and `leaves`)."""
+    dark, light, accent, share = kind
+
+    def leaf(co, hz):
+        n = noise.noise(Vector(co) * 5 + Vector((seed, 2, 0))) * 0.5 + 0.5
+        dapple = noise.noise(Vector(co) * 24 + Vector((0, seed, 1)))
+        return mix(C[dark], C[light], 0.15 + hz * 0.5 + (n - 0.5) * 0.5 + dapple * 0.15)
+    clumps = []
+    for c, sz in places:
+        sz *= 1.2
+        size = (sz * rng.uniform(0.85, 1.15), sz * rng.uniform(0.85, 1.15), sz * flat * rng.uniform(0.85, 1.1))
+        clump(mb, c, size, leaf, rng, detail=2, lump=0.32, crown=crown, crown_k=0.75)
+        clumps.append((c, size))
+
+    def single(co, r):
+        if r < share:
+            return mix(C[accent], C[dark], 0.3 * rng.random())
+        return leaf(co, 0.3 + 0.45 * r)
+    leaves(mb, clumps, count, leaf_len, single, rng, crown=crown, lift=0.3)
+
+
 def red_mangrove(rng, height, n_roots, reach, crown):
     """Trunk on stilts: roots arch out from the trunk's lower part and from low branches, down into
     the mud all round. The trunk stops at the highest root junction's level below; nothing is under
@@ -140,19 +177,24 @@ def red_mangrove(rng, height, n_roots, reach, crown):
             pts2 = bezier(pts[j], pts[j] + side * 0.03 + out * 0.03, foot2 + Vector((0, 0, pts[j].z * 0.5)), foot2, 4)
             tube(mb, pts2, lambda s, rf=rf: rf * (1 - 0.15 * s), root_colour, sides=5)
             roots.append(pts2 + [rf, rf * 0.85])
-    # Branches into a broad crown of glossy leaf clumps.
+    # Branches into a broad crown of glossy leaf clumps. The clumps' places still come from `rng` as
+    # they always did (and each old faceted blob's draws are skipped), so the trees after this one
+    # keep their roots; their shapes and leaves come from a generator of their own.
     top = trunk[-1]
-    leaf = lambda c, r: mix(mix(C['leaf'], C['leaf_light'], r * 0.6), C['leaf_yellow'], 0.25 if r > 0.93 else 0.0)
+    crng = random.Random(int(height * 1000) + n_roots)
+    seed = crng.uniform(0, 50)
+    places = []
     for i in range(6):
         a = 2 * math.pi * i / 6 + rng.uniform(-0.4, 0.4)
         out = Vector((math.cos(a), math.sin(a), 0))
         start = trunk[rng.randint(4, len(trunk) - 1)]
         br = path(start, out + Vector((0, 0, 0.7)), crown * rng.uniform(0.7, 1.0), 4, bend=out * 0.4 - Vector((0, 0, 0.3)), wobble=0.12, rng=rng)
-        tube(mb, br, lambda s: r0 * 0.45 * (1 - 0.6 * s), lambda co, s: C['bark'], sides=5)
+        tube(mb, br, lambda s: r0 * 0.45 * (1 - 0.6 * s), lambda co, s: mix(C['bark'], C['bark_light'], 0.25 + 0.3 * noise.noise(Vector(co) * 20)), sides=6)
         for j in range(4):
             c = br[-1].lerp(br[2], j / 4) + Vector((rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), rng.uniform(0.0, 0.08)))
             sz = crown * rng.uniform(0.2, 0.3)
-            blob(mb, c, (sz, sz, sz * 0.6), leaf, rng)
+            places.append((c, sz))
+            skip_blob(rng)
         # A thin aerial root hanging from the branch, not yet reaching the water.
         if rng.random() < 0.5:
             hang = [br[2], br[2] - Vector((0, 0, br[2].z * rng.uniform(0.3, 0.6)))]
@@ -162,7 +204,9 @@ def red_mangrove(rng, height, n_roots, reach, crown):
         dd = rng.uniform(0.0, crown * 0.85)
         c = top + Vector((math.cos(a) * dd, math.sin(a) * dd, rng.uniform(0.0, crown * 0.5) - dd * 0.25))
         sz = crown * rng.uniform(0.22, 0.32)
-        blob(mb, c, (sz, sz, sz * 0.6), leaf, rng)
+        places.append((c, sz))
+        skip_blob(rng)
+    foliage(mb, crng, places, top + Vector((0, 0, crown * 0.1)), seed, RED_LEAF, leaf_len=0.075 * height / 1.5, count=int(150 + 300 * crown))
     extras = {
         'trunk_radius': round(r0, 4),
         'trunk_bottom': round(bottom, 4),
@@ -180,17 +224,22 @@ def black_mangrove(rng):
     r0 = 0.03
     col = lambda co, s: mix(C['bm_bark'], C['bark_light'], 0.2 + 0.25 * (noise.noise(Vector(co) * 25) * 0.5 + 0.5))
     tube(mb, trunk, lambda s: r0 * (1 - 0.4 * s) + r0 * 0.5 * math.exp(-s * 12), col, sides=8)
-    leaf = lambda c, r: mix(C['bm_leaf'], C['bm_leaf_light'], r * 0.7)
+    crng = random.Random(1301)
+    seed = crng.uniform(0, 50)
+    places = []
     for i in range(5):
         a = 2 * math.pi * i / 5 + rng.uniform(-0.4, 0.4)
         out = Vector((math.cos(a), math.sin(a), 0))
         br = path(trunk[rng.randint(3, 6)], out + Vector((0, 0, 1.2)), 0.4, 4, bend=out * 0.4, wobble=0.1, rng=rng)
         tube(mb, br, lambda s: 0.013 * (1 - 0.6 * s), col, sides=5)
-        blob(mb, br[-1], (0.2, 0.2, 0.13), leaf, rng)
+        places.append((br[-1], 0.2))
+        skip_blob(rng)
     for k in range(7):
         a = rng.uniform(0, 2 * math.pi)
         d = rng.uniform(0.0, 0.3)
-        blob(mb, trunk[-1] + Vector((math.cos(a) * d, math.sin(a) * d, rng.uniform(-0.05, 0.25))), (0.2, 0.2, 0.12), leaf, rng)
+        places.append((trunk[-1] + Vector((math.cos(a) * d, math.sin(a) * d, rng.uniform(-0.05, 0.25))), 0.2))
+        skip_blob(rng)
+    foliage(mb, crng, places, trunk[-1] + Vector((0, 0, 0.12)), seed, BLACK_LEAF, leaf_len=0.065, count=320, flat=0.7)
     return mb, r0, trunk[-1].z
 
 
@@ -290,31 +339,37 @@ def shark_pup(rng):
 
 
 def golden_ray(rng):
-    """A young ray: a flat diamond disc, wider than long, the head a notched lobe in front, a whip
-    tail behind. Built along -Y nose first; wings out along +-X, with columns enough for the wave
-    that runs back along each wing as it flaps."""
+    """A young golden cownose ray: a flat disc much wider than long, the wings swept back to pointed,
+    falcate tips with a concave trailing edge, the head standing proud in front with the eyes on its
+    sides and the notched, two-lobed "cow nose" under it, a small dorsal fin and a long whip tail.
+    Golden tan above with faint darker mottling, white below. Built along -Y nose first; wings out
+    along +-X, with columns enough for the wave that runs back along each wing as it flaps."""
     mb = MeshBuilder()
     span = 0.12
     length = 0.135
-    cols, rows = 18, 10
+    cols, rows = 24, 12
+    tip_y = length * 0.24
     top, bot = [], []
     for i in range(rows + 1):
-        v = i / rows  # 0 nose, 1 back
+        v = i / rows  # 0 leading edge, 1 trailing edge
         rt, rb = [], []
         for j in range(cols + 1):
             u = j / cols * 2 - 1  # -1 right wingtip, 1 left
-            # Outline: the leading edge sweeps back to the tips at ~40% of the length, the trailing
-            # edge in toward the tail.
-            yfront = -length * 0.45 + abs(u) ** 1.6 * length * 0.48
-            yback = length * 0.42 - abs(u) * length * 0.38
+            au = abs(u)
+            # Leading edge nearly straight, swept back to the tip; trailing edge curving in (concave)
+            # from the tip to the pelvic fins.
+            yfront = -length * 0.34 + (tip_y + length * 0.34) * au ** 1.35
+            yback = length * 0.40 - (length * 0.40 - tip_y - 0.003) * au ** 0.38
             yy = yfront + (yback - yfront) * v
-            x = u * span * min(1.0, 0.35 + 0.65 * math.sin(math.pi * (0.1 + 0.8 * v)))
-            thick = 0.009 * (1 - abs(u) ** 1.3) * math.sin(math.pi * (0.06 + 0.9 * v)) + 0.001
-            co = Vector((x, yy, 0))
-            spot = 0.5 + 0.5 * noise.noise(Vector((x * 50, yy * 50, 3)))
-            ctop = mix(C['ray_top'], C['ray_dark'], 0.25 * spot + 0.3 * abs(u) ** 2)
+            x = u * span * (1 - 0.06 * v * au)
+            body = max(0.0, 1 - (au / 0.3) ** 2)
+            thick = (0.0045 * (1 - au) ** 1.3 + 0.0055 * body) * math.sin(math.pi * (0.04 + 0.92 * v)) + 0.0007
+            co = Vector((x, yy, 0.0012 * body))
+            spot = 0.5 + 0.5 * noise.noise(Vector((x * 60, yy * 60, 3)))
+            fleck = 0.5 + 0.5 * noise.noise(Vector((x * 180, yy * 180, 9)))
+            ctop = mix(C['ray_top'], C['ray_dark'], 0.18 * spot + 0.1 * fleck + 0.35 * au ** 3 + 0.2 * v ** 4)
             rt.append(mb.vert(co + Vector((0, 0, thick)), ctop))
-            rb.append(mb.vert(co - Vector((0, 0, thick * 0.6)), C['ray_belly']))
+            rb.append(mb.vert(co - Vector((0, 0, thick * 0.55)), mix(C['ray_belly'], C['ray_top'], 0.25 * au ** 4)))
         top.append(rt)
         bot.append(rb)
     for i in range(rows):
@@ -328,13 +383,20 @@ def golden_ray(rng):
     for i in range(rows):
         mb.face(top[i][0], top[i + 1][0], bot[i + 1][0], bot[i][0])
         mb.face(top[i + 1][cols], top[i][cols], bot[i][cols], bot[i + 1][cols])
-    # The cownose head lobe and the eyes on its sides.
-    blob(mb, Vector((0, -length * 0.47, 0.003)), (0.017, 0.0145, 0.0078), lambda c, r: C['ray_top'], rng)
+    # The head, standing proud of the disc, a little indented on top between the eyes; the two
+    # lobes of the cow nose under it; the eyes high on its sides.
+    hy = -length * 0.37
+    clump(mb, Vector((0, hy, 0.0045)), (0.0165, 0.0135, 0.0072), lambda c, h: mix(C['ray_top'], C['ray_dark'], 0.15 + 0.1 * h), rng, detail=2, lump=0.04)
     for s in (1, -1):
-        blob(mb, Vector((s * 0.0145, -length * 0.42, 0.006)), (0.0024, 0.0024, 0.0024), lambda c, r: C['fin_tip'], rng)
+        clump(mb, Vector((s * 0.0058, hy - 0.0098, -0.0008)), (0.0056, 0.0042, 0.0034), lambda c, h: mix(C['ray_belly'], C['ray_top'], 0.6 * h), rng, detail=2, lump=0.03)
+        clump(mb, Vector((s * 0.0148, hy + 0.001, 0.0072)), (0.0022, 0.0026, 0.0022), lambda c, h: C['fin_tip'], rng, detail=1, lump=0.0)
+        # The pelvic fins, small rounded flaps either side of the tail's root.
+        clump(mb, Vector((s * 0.0085, length * 0.405, 0.0)), (0.0055, 0.0075, 0.0014), lambda c, h: mix(C['ray_dark'], C['ray_belly'], 0.8 - 0.8 * h), rng, detail=2, lump=0.05)
+    # A small dorsal fin over the tail's root.
+    fin(mb, Vector((0, length * 0.40, 0.004)), Vector((0, 0, 0.0075)), 0.011, 0.0012, C['ray_dark'], C['ray_dark'], 0.004)
     # Whip tail, in more pieces so it can trail behind a turn.
     tpts = [Vector((0, length * (0.38 + 0.1 * k), 0.003 * (1 - k / 8))) for k in range(9)]
-    tube(mb, tpts, lambda s: 0.0027 * (1 - 0.85 * s), lambda co, s: C['ray_dark'], sides=5)
+    tube(mb, tpts, lambda s: 0.0024 * (1 - 0.88 * s), lambda co, s: mix(C['ray_dark'], C['fin_tip'], 0.6 * s), sides=6)
     return mb
 
 

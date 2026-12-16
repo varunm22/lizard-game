@@ -5,11 +5,22 @@ Run headless with the `bpy` pip package (Blender as a Python module):
     python3 assets-src/heron.py [out.glb]
 
 Real size, like the iguana it hunts (the juvenile lizard is ~0.19 m): about 0.36 m from bill tip to
-tail tip with the neck drawn in, standing about 0.25 m tall hunched and 0.3 m with the neck up. Slate
-grey all over with a faint green-blue sheen on the back and wings, the wing coverts edged paler, a
-short shaggy crest, a long dark dagger bill, yellow eyes and yellow-orange legs. Lava herons stand
-hunched and still at the water's edge or on mangrove roots, walk slowly crouched with the neck
-stretched, then stab with a lightning lunge of the neck: the game does all of that (src/lagoon/herons.ts).
+tail tip with the neck drawn in, standing about 0.25 m tall hunched and 0.3 m with the neck up.
+Checked against field descriptions and photos of Galapagos birds (iNaturalist, Macaulay Library):
+- A stocky, hunched little heron: a deep, rounded breast, the thick neck usually drawn in, short
+  legs, a short tail hidden under the folded wing tips.
+- Slate grey all over, the back with a silvery sheen from long, narrow scapular plumes lying over
+  the folded wings; the wing coverts faintly edged paler; the primaries darker.
+- A blackish cap down to the eye, lengthening into a short, shaggy crest of loose feathers over the
+  nape; a paler, faintly streaked grey throat stripe down the front of the neck.
+- A long, straight dagger bill, black above, the lower mandible paler and yellowish at the base;
+  bare yellow-green lores; a yellow eye; yellow-orange legs (bright orange when breeding) with
+  scaled shanks and long thin toes.
+Lava herons stand hunched and still at the water's edge or on mangrove roots, walk slowly crouched
+with the neck stretched, then stab with a lightning lunge of the neck: the game does all of that
+(src/lagoon/herons.ts).
+
+Painted in vertex colours (one material), shapes lofted with the shared helpers in rigged.py.
 
 Conventions (Blender space, Z up, exported Y up): the heron faces -Y (+Z in glTF), +X is its left,
 standing with its toes on z = 0, the middle of its body over the origin. There are no clips: the
@@ -29,198 +40,195 @@ Extras on the armature, in glTF space (Y up, +Z forward): `joints` (each bone's 
 
 import math
 import os
+import random
 import sys
 
-import bpy  # noqa: I001 (bpy has to load before bmesh and mathutils)
+import bpy  # noqa: I001 (bpy has to load before mathutils)
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import check_winding, lerp, srgb  # noqa: E402
+from common import lerp, srgb  # noqa: E402
+from rigged import Builder, curve_loft, flat_materials, noise3, skin  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[-1] if sys.argv[-1].endswith('.glb') else os.path.join(HERE, '..', 'src', 'assets', 'heron.glb')
 
-COLORS = {
-    'Slate': srgb('#3f464d'),
-    'Back': srgb('#353d40'),
-    'Sheen': srgb('#3a4744'),
-    'Edge': srgb('#7d8279'),
-    'Throat': srgb('#6d6a62'),
-    'Belly': srgb('#4a5056'),
-    'Cap': srgb('#23282c'),
-    'Bill': srgb('#1f2022'),
-    'BillBase': srgb('#5c5a48'),
-    'Eye': srgb('#e6c43a'),
-    'Pupil': srgb('#0c0c0c'),
-    'Legs': srgb('#d39a35'),
-    'Claws': srgb('#2a2622'),
+C = {
+    'slate': srgb('#3c434a'),
+    'dark': srgb('#2b3136'),
+    'belly': srgb('#4d545b'),
+    'silver': srgb('#7f8a90'),
+    'sheen': srgb('#3d4a4a'),
+    'edge': srgb('#6c7479'),
+    'primary': srgb('#22272b'),
+    'throat': srgb('#8a8a80'),
+    'streak': srgb('#4a4f52'),
+    'cap': srgb('#1b1f22'),
+    'bill': srgb('#18191b'),
+    'mandible': srgb('#b39a48'),
+    'lores': srgb('#b8b44e'),
+    'eye': srgb('#efc62a'),
+    'pupil': srgb('#0b0b0b'),
+    'legs': srgb('#dc8d2c'),
+    'scale': srgb('#a8682a'),
+    'claw': srgb('#262220'),
 }
 
 # ---------------------------------------------------------------------------------------------
-# Shape (Blender space, metres).
+# Shape (Blender space, metres). The joints are where the game expects them; the flesh round them
+# is new.
 # ---------------------------------------------------------------------------------------------
 BODY_Z = 0.125
-# Body loft along Y (forward is -Y): (y, half width, half height, centre z).
-LOFT = [
-    (-0.078, 0.004, 0.005, 0.1430),
-    (-0.070, 0.014, 0.016, 0.1410),
-    (-0.055, 0.025, 0.028, 0.1350),
-    (-0.030, 0.033, 0.036, 0.1280),
-    (0.000, 0.035, 0.036, 0.1240),
-    (0.030, 0.031, 0.030, 0.1260),
-    (0.058, 0.022, 0.019, 0.1310),
-    (0.080, 0.012, 0.010, 0.1350),
-    (0.092, 0.003, 0.003, 0.1370),
+# The body, tail to breast: (y, z, half width, dorsal radius, ventral radius). A deep, round breast
+# and belly, the back nearly level.
+BODY = [
+    (0.100, 0.1330, 0.0040, 0.0030, 0.0030),
+    (0.084, 0.1335, 0.0120, 0.0075, 0.0095),
+    (0.060, 0.1325, 0.0235, 0.0150, 0.0215),
+    (0.030, 0.1305, 0.0325, 0.0210, 0.0330),
+    (-0.002, 0.1305, 0.0355, 0.0240, 0.0390),
+    (-0.032, 0.1345, 0.0335, 0.0235, 0.0395),
+    (-0.054, 0.1410, 0.0260, 0.0205, 0.0310),
+    (-0.069, 0.1490, 0.0170, 0.0150, 0.0190),
+    (-0.077, 0.1530, 0.0060, 0.0060, 0.0060),
 ]
-# The neck from the shoulders to the back of the head, drawn up in a short S.
+# The neck from the shoulders to the back of the head, drawn up in a short S; thick with feathers.
 NECK = [(0, -0.060, 0.1510), (0, -0.074, 0.1780), (0, -0.088, 0.2010), (0, -0.101, 0.2180), (0, -0.112, 0.2290)]
-NECK_R = [0.018, 0.0145, 0.0125, 0.0115, 0.011]
+NECK_R = [0.0240, 0.0200, 0.0166, 0.0146, 0.0130]
 HEAD = Vector((0, -0.112, 0.2290))
-HEAD_C = Vector((0, -0.124, 0.2330))
-HEAD_R = (0.0125, 0.020, 0.0135)
-EYE = Vector((0.0098, -0.131, 0.2380))
-EYE_R = 0.0033
+HEAD_C = Vector((0, -0.123, 0.2320))
+HEAD_R = (0.0118, 0.0205, 0.0122)
+EYE = Vector((0.0096, -0.131, 0.2365))
+EYE_R = 0.0031
 # The bill: a straight dagger from the gape to the tip, a little down-pointing.
-BILL = [(0, -0.136, 0.2325), (0, -0.152, 0.2310), (0, -0.170, 0.2295), (0, -0.186, 0.2275), (0, -0.196, 0.2260)]
-BILL_R = [(0.0050, 0.0060), (0.0038, 0.0046), (0.0026, 0.0032), (0.0014, 0.0018), (0.0003, 0.0004)]
+BILL = [(0, -0.134, 0.2310), (0, -0.150, 0.2298), (0, -0.168, 0.2286), (0, -0.184, 0.2270), (0, -0.196, 0.2258)]
+BILL_W = [0.0048, 0.0036, 0.0025, 0.0014, 0.0003]
+BILL_H = [0.0058, 0.0044, 0.0031, 0.0017, 0.0004]
 # Legs (left; the right mirrors): the hip inside the body, the ankle behind the knee line, the foot.
 HIP = Vector((0.016, 0.004, 0.105))
 ANKLE = Vector((0.017, 0.012, 0.056))
 FOOT = Vector((0.016, 0.000, 0.006))
-TOES = [(-0.55, 0.040), (0.0, 0.046), (0.55, 0.038)]  # splay from straight ahead (radians), length
-HALLUX = 0.020
-TOE_R = 0.0021
+TOES = [(-0.50, 0.040), (0.0, 0.047), (0.48, 0.037)]  # splay from straight ahead (radians), length
+HALLUX = 0.021
+TOE_R = 0.0019
 SIDES = {'_L': 1, '_R': -1}
 
-
-class MeshBuilder:
-    def __init__(self):
-        self.verts, self.weights, self.faces, self.face_mats = [], [], [], []
-        self.mark = 0
-
-    def vert(self, co, weights):
-        self.verts.append(Vector(co))
-        self.weights.append(weights)
-        return len(self.verts) - 1
-
-    def face(self, idx, mat):
-        self.faces.append(list(idx))
-        self.face_mats.append(mat)
-
-    def begin(self):
-        self.mark = len(self.faces)
-
-    def end(self):
-        """A piece is closed: turn its faces outward if they came out inside-out."""
-        vol = 0.0
-        for f in self.faces[self.mark:]:
-            vs = [self.verts[i] for i in f]
-            for i in range(1, len(vs) - 1):
-                vol += vs[0].dot(vs[i].cross(vs[i + 1])) / 6
-        if vol < 0:
-            for i in range(self.mark, len(self.faces)):
-                self.faces[i].reverse()
+noise = noise3(14)
+fine = noise3(27)
 
 
-def loft_at(y):
-    pts = LOFT
-    if y <= pts[0][0]:
-        return pts[0][1:]
-    for a, b in zip(pts, pts[1:]):
-        if y <= b[0]:
-            t = (y - a[0]) / (b[0] - a[0])
-            return tuple(lerp(p, q, t) for p, q in zip(a[1:], b[1:]))
-    return pts[-1][1:]
+def smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
 
 
-def body_mat(co, k, sides):
-    """Which plumage a body face shows: darker sheen on the back, the folded wings' pale-edged
-    coverts in rows along the flanks, a paler belly."""
-    a = 2 * math.pi * k / sides  # 0 = top, pi = belly
+def mix(a, b, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def shade(col, p, amount=0.07):
+    k = 1 + amount * noise(p, 0.012) + 0.5 * amount * fine(p, 0.003)
+    return tuple(x * k for x in col)
+
+
+def scales(p, size, slant=0.6):
+    """Overlapping feathers: 1 on the pale fringe of each feather, 0 in its middle (rows of
+    crescents, each feather's tip pointing back)."""
+    u = p.y / size + 0.35 * noise(p, 0.006)
+    row = math.floor(u)
+    v = (p.z + slant * p.x) / size + 0.5 * (row % 2) + 0.3 * fine(p, 0.003)
+    fu, fv = u - row, v - math.floor(v)
+    edge = fu - 0.22 * (1 - (2 * fv - 1) ** 2)
+    return smooth(0.82, 0.96, edge)
+
+
+def plumes(p):
+    """The silvery scapular plumes: long narrow streaks running back along the back."""
+    s = 0.5 + 0.5 * math.sin(p.x / 0.0032 + 2.5 * noise(p, 0.02))
+    return smooth(0.55, 0.9, s)
+
+
+# ---------------------------------------------------------------------------------------------
+# Body, wings, tail.
+# ---------------------------------------------------------------------------------------------
+def body_colour(t, a, p):
     up = math.cos(a)
-    if up < -0.55:
-        return 'Belly'
-    if up > 0.6:
-        return 'Sheen' if co.y > -0.03 else 'Back'
-    if co.y > -0.045 and up > -0.3:
-        # Wing coverts: pale fringes in bands along the folded wing.
-        band = (co.y + 0.045) / 0.012
-        return 'Edge' if (band % 1.0) < 0.22 and co.y < 0.06 else 'Back'
-    return 'Slate'
+    col = mix(C['belly'], C['slate'], smooth(-0.75, -0.2, up))
+    back = smooth(0.25, 0.75, up)
+    col = mix(col, C['sheen'], back)
+    col = mix(col, C['silver'], 0.45 * back * plumes(p) * smooth(0.075, 0.0, p.y + 0.02))
+    # The breast's loose feathers: faint pale streaks down the front.
+    breast = smooth(-0.035, -0.06, p.y) * smooth(-0.1, -0.6, up)
+    col = mix(col, C['throat'], 0.35 * breast * smooth(0.6, 0.95, 0.5 + 0.5 * math.sin(p.x / 0.0028 + 3 * noise(p, 0.01))))
+    return shade(col, p)
+
+
+def fluff(t, a, p):
+    """Loose plumage: the outline ruffled a little, more on the breast and belly."""
+    d = 0.0014 * noise(p, 0.006) + 0.0007 * fine(p, 0.0022)
+    c = Vector((0, p.y, BODY_Z + 0.008))
+    return p + (p - c).normalized() * d * (1.2 if math.cos(a) < 0 else 0.7)
 
 
 def build_body(mb):
-    mb.begin()
-    sides = 14
-    rings = []
-    ys = [LOFT[0][0] + (LOFT[-1][0] - LOFT[0][0]) * i / 22 for i in range(23)]
-    for y in ys:
-        w, h, cz = loft_at(y)
-        rings.append([mb.vert((w * math.sin(2 * math.pi * k / sides), y, cz + h * math.cos(2 * math.pi * k / sides)), {'body': 1.0}) for k in range(sides)])
-    front = mb.vert((0, LOFT[0][0] - 0.002, LOFT[0][3]), {'body': 1.0})
-    back = mb.vert((0, LOFT[-1][0] + 0.002, LOFT[-1][3]), {'body': 1.0})
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        mb.face([front, rings[0][k2], rings[0][k]], 'Slate')
-        mb.face([back, rings[-1][k], rings[-1][k2]], 'Slate')
-    for i in range(len(rings) - 1):
-        for k in range(sides):
-            k2 = (k + 1) % sides
-            c = (mb.verts[rings[i][k]] + mb.verts[rings[i + 1][k2]]) / 2
-            mb.face([rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]], body_mat(c, k + 0.5, sides))
-    mb.end()
+    curve_loft(mb, BODY, 90, 30, lambda t, p: {'body': 1.0}, body_colour, 'Body', shape=fluff)
 
 
-def blob(mb, centre, radii, weights, mat, rings=6, sides=10):
-    mb.begin()
-    cx, cy, cz = centre
-    rx, ry, rz = radii
-    top = mb.vert((cx, cy, cz + rz), weights)
-    bottom = mb.vert((cx, cy, cz - rz), weights)
-    layers = []
-    for i in range(1, rings):
-        th = math.pi * i / rings
-        layers.append([mb.vert((cx + rx * math.sin(th) * math.cos(2 * math.pi * k / sides),
-                                cy + ry * math.sin(th) * math.sin(2 * math.pi * k / sides),
-                                cz + rz * math.cos(th)), weights) for k in range(sides)])
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        mb.face([top, layers[0][k], layers[0][k2]], mat(Vector(centre), 1) if callable(mat) else mat)
-        mb.face([bottom, layers[-1][k2], layers[-1][k]], mat(Vector(centre), -1) if callable(mat) else mat)
-        for a, b in zip(layers, layers[1:]):
-            mb.face([a[k], b[k], b[k2], a[k2]], mat(Vector(centre), 0) if callable(mat) else mat)
-    mb.end()
+def build_wings(mb):
+    rnd = random.Random(4)
+    for s in (1, -1):
+        w = {'body': 1.0}
+        origin = Vector((s * 0.0290, -0.046, 0.1440))
+        along = Vector((-s * 0.0160, 0.150, -0.0150))
+        across = Vector((s * 0.42, 0, -1)).normalized()
+        normal = along.cross(across).normalized()
+        if normal.x * s < 0:
+            normal = -normal
+        tips = [rnd.uniform(-0.04, 0.03) for _ in range(8)]
+
+        def wlen(v, tips=tips):
+            # The leading (upper) edge runs furthest; the primaries step back toward the lower edge.
+            e = (v + 1) / 2
+            return along.length * (1.0 - 0.32 * e ** 1.4 + tips[min(7, int(e * 8))] * smooth(0.3, 0.8, e))
+
+        def wwidth(u):
+            return 0.046 * math.sin(math.pi * (0.2 + 0.8 * u)) ** 0.55 + 0.004 * (1 - u)
+
+        def wcol(u, v, top, s=s):
+            e = (v + 1) / 2
+            p = Vector((s * v * 0.02, u * 0.15, e * 0.04))
+            col = mix(C['slate'], C['sheen'], smooth(0.6, 0.1, e))
+            # Coverts: fine pale fringes; the scapulars over the top silvery; primaries dark, striped.
+            col = mix(col, C['edge'], 0.55 * scales(Vector((e * 0.03, u * 0.12, 0)), 0.0048, 0.0) * smooth(0.5, 0.2, u) * smooth(0.05, 0.3, e))
+            col = mix(col, C['silver'], 0.5 * smooth(0.35, 0.0, e) * smooth(0.0, 0.2, u) * smooth(0.85, 0.5, u)
+                      * smooth(0.45, 0.85, 0.5 + 0.5 * math.sin(e * 70 + 3 * noise(p, 0.02))))
+            col = mix(col, C['primary'], smooth(0.5, 0.72, u))
+            col = mix(col, C['edge'], 0.25 * smooth(0.55, 0.75, u) * smooth(0.75, 0.95, 0.5 + 0.5 * math.cos(e * 8 * 2 * math.pi)))
+            return shade(col if top else mix(col, C['dark'], 0.4), p, 0.05)
+        mb.slab(origin, along, across, normal, wlen, wwidth, lambda u, v: 0.0034 * (1 - u) + 0.0008, lambda u: w, 'Body',
+                nu=12, nv=9, bow=lambda u, v: 0.004 * (1 - v * v) * (1 - u) - 0.006 * u * u, colour=wcol)
 
 
-def tube(mb, path, radii, weights_at, mat, sides=8):
-    """A closed tube through `path`; radii are (across, up) pairs or single numbers."""
-    mb.begin()
-    rings = []
-    n = len(path)
-    for i, (c, r) in enumerate(zip(path, radii)):
-        c = Vector(c)
-        axis = (Vector(path[min(i + 1, n - 1)]) - Vector(path[max(i - 1, 0)])).normalized()
-        side = axis.cross(Vector((0, 0, 1)))
-        if side.length < 1e-6:
-            side = Vector((1, 0, 0))
-        side.normalize()
-        up = side.cross(axis).normalized()
-        rx, rz = (r, r) if not isinstance(r, tuple) else r
-        rings.append([mb.vert(c + rx * math.cos(2 * math.pi * k / sides) * side + rz * math.sin(2 * math.pi * k / sides) * up,
-                              weights_at(i / (n - 1))) for k in range(sides)])
-    for i in range(n - 1):
-        for k in range(sides):
-            k2 = (k + 1) % sides
-            mb.face([rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]], mat)
-    start = mb.vert(path[0], weights_at(0.0))
-    end = mb.vert(path[-1], weights_at(1.0))
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        mb.face([rings[0][k2], rings[0][k], start], mat)
-        mb.face([rings[-1][k], rings[-1][k2], end], mat)
-    mb.end()
+def build_tail(mb):
+    """The short, rounded tail, mostly hidden under the crossed wing tips."""
+    origin = Vector((0, 0.072, 0.1325))
+    along = Vector((0, 1, -0.22)).normalized()
+    across = Vector((1, 0, 0))
+    normal = across.cross(along).normalized()
+    if normal.z < 0:
+        normal = -normal
+
+    def tlen(v):
+        return 0.046 * (1 - 0.18 * v * v)
+    mb.slab(origin, along, across, normal, tlen, lambda u: 0.022 + 0.008 * u, lambda u, v: 0.0024 * (1 - u) + 0.0006,
+            lambda u: {'body': 1.0}, 'Body', nu=5, nv=6, bow=lambda u, v: 0.002 * (1 - v * v),
+            colour=lambda u, v, top: shade(C['primary'] if top else C['dark'], Vector((v, u, 0)) * 0.03))
 
 
+# ---------------------------------------------------------------------------------------------
+# Neck and head.
+# ---------------------------------------------------------------------------------------------
 def neck_arcs():
     arcs = [0.0]
     for a, b in zip(NECK, NECK[1:]):
@@ -239,17 +247,29 @@ def neck_weights(s):
     return {f'neck_{len(arcs) - 1}': 1.0}
 
 
+def neck_colour(s, ang, p):
+    """Slate grey, the front (ang near pi/2, the ring's `up` leans forward) a paler, streaked throat;
+    the nape dark under the cap."""
+    arcs = neck_arcs()
+    front = math.sin(ang)
+    col = mix(C['slate'], C['belly'], smooth(-0.2, 0.4, front))
+    throat = smooth(0.55, 0.85, front) * smooth(-0.004, 0.01, s)
+    streak = smooth(0.4, 0.8, 0.5 + 0.5 * math.sin(p.x / 0.0022 + 2 * noise(p, 0.008)))
+    col = mix(col, mix(C['throat'], C['streak'], 0.6 * streak), throat)
+    col = mix(col, C['cap'], smooth(arcs[-1] - 0.02, arcs[-1], s) * smooth(0.2, 0.8, -front))
+    return shade(col, p)
+
+
 def build_neck(mb):
     """The neck: a tube along a smooth curve through the joints, starting inside the chest and
-    ending inside the head; a paler streaked throat down its front."""
-    mb.begin()
+    ending inside the head, its feathers ruffled."""
+    start = mb.mark()
     arcs = neck_arcs()
-    sides = 12
-    steps = 16
-    # Run the curve a little into the chest so the joint stays covered as the neck bends.
-    pts = [Vector(NECK[0]) + Vector((0, 0.012, -0.012))] + [Vector(p) for p in NECK] + [HEAD + Vector((0, -0.006, 0.002))]
-    ss = [-0.017] + arcs + [arcs[-1] + 0.006]
-    rr = [0.020] + NECK_R + [NECK_R[-1] * 0.95]
+    sides = 16
+    steps = 22
+    pts = [Vector(NECK[0]) + Vector((0, 0.014, -0.014))] + [Vector(p) for p in NECK] + [HEAD + Vector((0, -0.006, 0.002))]
+    ss = [-0.02] + arcs + [arcs[-1] + 0.006]
+    rr = [0.027] + NECK_R + [NECK_R[-1] * 0.95]
     rings = []
     for j in range(steps + 1):
         u = j / steps * (len(pts) - 1)
@@ -263,70 +283,99 @@ def build_neck(mb):
         up = side.cross(axis).normalized()
         w = neck_weights(s)
         if s < 0:
-            w = {'body': min(1.0, -s / 0.017), 'neck_0': 1 - min(1.0, -s / 0.017)}
-        rings.append((s, [mb.vert(c + r * (math.cos(2 * math.pi * k / sides) * side + math.sin(2 * math.pi * k / sides) * up * 1.05), w) for k in range(sides)]))
-    for (sa, ra), (sb, rb) in zip(rings, rings[1:]):
+            w = {'body': min(1.0, -s / 0.02), 'neck_0': max(1e-3, 1 - min(1.0, -s / 0.02))}
+        ring = []
         for k in range(sides):
-            k2 = (k + 1) % sides
-            a = 2 * math.pi * (k + 0.5) / sides
-            # -up is the front of the neck (it leans forward): the pale throat stripe runs there.
-            front = math.sin(a) < -0.7
-            mat = 'Throat' if front and sa > 0.004 else ('Cap' if math.sin(a) > 0.75 and sa > arcs[-1] - 0.01 else 'Slate')
-            mb.face([ra[k], ra[k2], rb[k2], rb[k]], mat)
-    first = mb.vert(pts[0], {'body': 1.0})
-    last = mb.vert(pts[-1], {'head': 1.0})
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        mb.face([rings[0][1][k2], rings[0][1][k], first], 'Slate')
-        mb.face([rings[-1][1][k], rings[-1][1][k2], last], 'Slate')
-    mb.end()
+            a = 2 * math.pi * k / sides
+            q = c + r * (math.cos(a) * side + math.sin(a) * up * 1.08)
+            q = q + (q - c).normalized() * (0.0011 * noise(q, 0.005) + 0.0005 * fine(q, 0.002))
+            ring.append(mb.vert(q, w, neck_colour(s, a, q)))
+        rings.append(ring)
+    mb.loft(rings, lambda i, k: 'Body', cap_start=(pts[0], {'body': 1.0}), cap_end=(pts[-1], {'head': 1.0}))
+    mb.colours[-2] = C['slate']
+    mb.colours[-1] = C['cap']
+    mb.outward(start)
+
+
+def head_colour(p):
+    rel = p - HEAD_C
+    cap = smooth(EYE.z - 0.0045, EYE.z + 0.0005, p.z)
+    col = mix(C['slate'], C['cap'], cap)
+    # Chin and throat paler.
+    col = mix(col, C['throat'], 0.6 * smooth(-0.004, -0.009, rel.z) * smooth(0.004, -0.004, rel.y))
+    # Bare yellow-green lores from the eye to the bill.
+    lore = smooth(0.004, 0.0015, abs(p.z - (EYE.z - 0.0012))) * smooth(EYE.y + 0.001, EYE.y - 0.003, p.y) * smooth(0.004, 0.0075, abs(p.x))
+    col = mix(col, C['lores'], lore)
+    return shade(col, p)
 
 
 def build_head(mb):
     h = {'head': 1.0}
-    blob(mb, HEAD_C, HEAD_R, h, lambda c, zone: 'Cap' if zone > 0 else 'Slate', rings=7, sides=12)
-    # Dark cap down to the eyes, lengthening into a short shaggy crest over the nape.
-    for k, (dx, dz, ln) in enumerate([(0.0, 0.0, 0.034), (0.004, -0.002, 0.028), (-0.004, -0.002, 0.028), (0.0, -0.004, 0.024)]):
-        start = HEAD_C + Vector((dx, 0.004, 0.010 + dz))
-        mid = start + Vector((dx * 0.4, ln * 0.55, 0.002))
-        tip = start + Vector((dx * 0.8, ln, -0.006))
-        tube(mb, [start, mid, tip], [0.0045, 0.0032, 0.0008], lambda t: h, 'Cap', sides=6)
-    # The bill: upper part dark, a paler base where it meets the face.
-    tube(mb, BILL, BILL_R, lambda t: h, 'Bill', sides=8)
-    tube(mb, [BILL[0], Vector(BILL[0]) + Vector((0, 0.008, 0.001)), Vector(BILL[0]) + Vector((0, 0.015, 0.002))],
-         [(0.0058, 0.0066), (0.0062, 0.0068), (0.004, 0.004)], lambda t: h, 'BillBase', sides=8)
+    # The head: long, the crown flat, the face tapering into the bill.
+    start = mb.mark()
+
+    def wob(q):
+        rel = q - HEAD_C
+        flat = -0.12 * smooth(0.6, 1.0, rel.z / HEAD_R[2])
+        nose = -0.18 * smooth(0.3, 1.0, -rel.y / HEAD_R[1]) * smooth(-0.2, 0.6, abs(rel.z) / HEAD_R[2])
+        return flat + nose + 0.03 * noise(q, 0.004)
+    mb.paint = head_colour
+    mb.ellipsoid(HEAD_C, HEAD_R, h, 'Body', rings=10, sides=16, wobble=wob)
+    mb.paint = None
+    mb.outward(start)
+    # The shaggy crest: loose, pointed feathers from the crown back over the nape, drooping.
+    rnd = random.Random(11)
+    for k in range(11):
+        x = rnd.uniform(-0.0065, 0.0065)
+        y0 = HEAD_C.y + rnd.uniform(-0.006, 0.006)
+        origin = Vector((x, y0, HEAD_C.z + HEAD_R[2] * 0.85 - abs(x) * 0.6))
+        ln = rnd.uniform(0.026, 0.042) * (1 - 2.5 * abs(x))
+        along = Vector((x * 2.5, 1, rnd.uniform(-0.25, 0.05))).normalized()
+        across = Vector((1, -x * 2.5, 0)).normalized()
+        normal = across.cross(along).normalized()
+        if normal.z < 0:
+            normal = -normal
+        droop = rnd.uniform(0.004, 0.009)
+        mb.slab(origin, along, across, normal, lambda v, ln=ln: ln * (1 - 0.2 * v * v),
+                lambda u: 0.0075 * math.sin(math.pi * (0.25 + 0.75 * u)) ** 0.7, lambda u, v: 0.0014 * (1 - u) + 0.0003,
+                lambda u: h, 'Body', nu=5, nv=2, bow=lambda u, v, d=droop: -d * u * u,
+                colour=lambda u, v, top: shade(C['cap'], Vector((v, u, 0)) * 0.02, 0.1))
+
+    # The bill: black above, the lower mandible paler and yellowish toward the base.
+    def bill_col(p):
+        y0, z0 = BILL[0][1], BILL[0][2]
+        lower = p.z < z0 - 0.0006 + (p.y - y0) * 0.075
+        base = smooth(-0.165, -0.138, p.y)
+        col = mix(C['bill'], C['mandible'], 0.85 * base) if lower else mix(C['bill'], C['lores'], 0.3 * smooth(-0.140, -0.134, p.y))
+        return col
+    mb.paint = bill_col
+    path = [Vector(BILL[0]) + Vector((0, 0.010, 0.0015))] + [Vector(b) for b in BILL]
+    mb.paddle(path, [BILL_W[0] * 1.15] + BILL_W, [BILL_H[0] * 1.1] + BILL_H, lambda t: h, 'Body', Vector((1, 0, 0)), sides=10)
     for s in (1, -1):
-        e = Vector((EYE.x * s, EYE.y, EYE.z))
-        blob(mb, e, (EYE_R * 0.7, EYE_R, EYE_R), h, 'Eye', rings=5, sides=8)
-        blob(mb, e + Vector((0.0018 * s, -0.0003, 0.0002)), (EYE_R * 0.32, EYE_R * 0.42, EYE_R * 0.42), h, 'Pupil', rings=4, sides=6)
+        e = Vector((s * EYE.x, EYE.y, EYE.z))
+        out = Vector((s, -0.3, 0.1)).normalized()
+        axes = (Vector((0, -1, 0)), Vector((0, 0, 1)), out)
+        mb.paint = lambda p: C['eye']
+        mb.ellipsoid(e, (EYE_R, EYE_R, EYE_R * 0.6), h, 'Body', rings=4, sides=10, axes=axes)
+        mb.paint = lambda p: C['pupil']
+        mb.ellipsoid(e + out * 0.0014, (EYE_R * 0.42, EYE_R * 0.42, EYE_R * 0.2), h, 'Body', rings=3, sides=8, axes=axes)
+    mb.paint = None
 
 
-def build_tail(mb):
-    """A short square tail under the wing tips, and the wing tips crossed over it."""
-    mb.begin()
-    w = {'body': 1.0}
-    top, bot = [], []
-    for y, hw, z in [(0.060, 0.016, 0.129), (0.085, 0.019, 0.126), (0.112, 0.020, 0.121), (0.124, 0.019, 0.119)]:
-        top.append((mb.vert((-hw, y, z + 0.0025), w), mb.vert((hw, y, z + 0.0025), w)))
-        bot.append((mb.vert((-hw, y, z - 0.0025), w), mb.vert((hw, y, z - 0.0025), w)))
-    for (a, b), (c, d) in zip(top, top[1:]):
-        mb.face([a, b, d, c], 'Back')
-    for (a, b), (c, d) in zip(bot, bot[1:]):
-        mb.face([a, c, d, b], 'Slate')
-    for (ta, tb), (ba, bb), (tc, td), (bc, bd) in zip(top, bot, top[1:], bot[1:]):
-        mb.face([ta, tc, bc, ba], 'Slate')
-        mb.face([tb, bb, bd, td], 'Slate')
-    mb.face([top[0][0], bot[0][0], bot[0][1], top[0][1]], 'Slate')
-    mb.face([top[-1][0], top[-1][1], bot[-1][1], bot[-1][0]], 'Slate')
-    mb.end()
-    for s in (1, -1):
-        # The folded primaries: long flat blades from the flank back over the tail, crossing.
-        path = [(s * 0.030, -0.005, 0.133), (s * 0.026, 0.040, 0.137), (s * 0.012, 0.085, 0.135), (-s * 0.004, 0.112, 0.132)]
-        tube(mb, path, [(0.004, 0.014), (0.004, 0.013), (0.003, 0.010), (0.001, 0.003)], lambda t: w, 'Back', sides=8)
+# ---------------------------------------------------------------------------------------------
+# Legs.
+# ---------------------------------------------------------------------------------------------
+def leg_colour(p):
+    """Bare legs and toes, yellow-orange, crossed by the darker seams of their scales."""
+    band = 0.5 + 0.5 * math.cos(p.z / 0.0028 * 2 * math.pi + 0.8 * noise(p, 0.004))
+    return shade(mix(C['legs'], C['scale'], 0.45 * smooth(0.75, 0.95, band)), p, 0.05)
 
 
-def leg_weights(s, part):
-    return lambda t: {f'{part}{s}': 1.0}
+def limb(mb, pts, radii, weights, normal=Vector((1, 0, 0)), sides=8):
+    pts = [Vector(p) for p in pts]
+    axis = (pts[-1] - pts[0]).normalized()
+    n = normal if abs(axis.dot(normal)) < 0.9 else Vector((0, 1, 0))
+    mb.paddle(pts, radii, radii, lambda t: weights, 'Body', n, sides=sides)
 
 
 def build_legs(mb):
@@ -334,53 +383,37 @@ def build_legs(mb):
         hip = Vector((HIP.x * s, HIP.y, HIP.z))
         ankle = Vector((ANKLE.x * s, ANKLE.y, ANKLE.z))
         foot = Vector((FOOT.x * s, FOOT.y, FOOT.z))
-        # Feathered thigh blending into the bare yellow tibia, which meets the tarsus at the ankle.
-        mid = hip.lerp(ankle, 0.45)
-        tube(mb, [hip, mid], [0.010, 0.0065], lambda t: {f'tibia{suffix}': 1.0}, 'Slate', sides=8)
-        tube(mb, [mid - (ankle - hip).normalized() * 0.004, ankle], [0.0042, 0.0036], lambda t: {f'tibia{suffix}': 1.0}, 'Legs', sides=7)
-        blob(mb, ankle, (0.0042, 0.0042, 0.0045), {f'tibia{suffix}': 0.5, f'tarsus{suffix}': 0.5}, 'Legs', rings=4, sides=7)
-        tube(mb, [ankle, foot.lerp(ankle, 0.5), foot], [0.0034, 0.0032, 0.0031], lambda t: {f'tarsus{suffix}': 1.0}, 'Legs', sides=7)
+        tib = {f'tibia{suffix}': 1.0}
+        tar = {f'tarsus{suffix}': 1.0}
         fw = {f'foot{suffix}': 1.0}
-        blob(mb, foot, (0.0040, 0.0040, 0.0032), fw, 'Legs', rings=4, sides=7)
+        # The feathered thigh, then the bare lower tibia down to the ankle.
+        mid = hip.lerp(ankle, 0.5)
+        mb.paint = lambda p: shade(C['belly'], p)
+        limb(mb, [hip, hip.lerp(ankle, 0.3), mid], [0.0105, 0.0085, 0.0052], tib)
+        mb.paint = leg_colour
+        limb(mb, [hip.lerp(ankle, 0.42), ankle.lerp(hip, 0.1), ankle], [0.0040, 0.0033, 0.0034], tib)
+        mb.ellipsoid(ankle, (0.0041, 0.0041, 0.0044), {f'tibia{suffix}': 0.5, f'tarsus{suffix}': 0.5}, 'Body', rings=5, sides=8)
+        # The tarsus: flattened side to side, scaled.
+        limb(mb, [ankle, ankle.lerp(foot, 0.5), foot], [0.0031, 0.0029, 0.0030], tar)
+        mb.ellipsoid(foot, (0.0036, 0.0040, 0.0030), fw, 'Body', rings=4, sides=8)
         for ang, ln in TOES:
             d = Vector((math.sin(ang) * s, -math.cos(ang), 0))
-            pts = [foot + d * 0.002 + Vector((0, 0, -0.002)), foot + d * ln * 0.5 + Vector((0, 0, -0.0035)), foot + d * ln + Vector((0, 0, -0.0042))]
-            tube(mb, pts, [TOE_R * 1.1, TOE_R, TOE_R * 0.7], lambda t: fw, 'Legs', sides=6)
-            tube(mb, [pts[-1] - d * 0.002, pts[-1] + d * 0.0035 + Vector((0, 0, -0.0008))], [TOE_R * 0.6, 0.0003], lambda t: fw, 'Claws', sides=5)
+            pts = [foot + d * 0.002 + Vector((0, 0, -0.0022)), foot + d * ln * 0.35 + Vector((0, 0, -0.0036)),
+                   foot + d * ln * 0.7 + Vector((0, 0, -0.0042)), foot + d * ln + Vector((0, 0, -0.0045))]
+            limb(mb, pts, [TOE_R * 1.15, TOE_R, TOE_R * 0.85, TOE_R * 0.6], fw, normal=Vector((0, 0, 1)), sides=6)
+            mb.paint = lambda p: C['claw']
+            limb(mb, [pts[-1] - d * 0.0015, pts[-1] + d * 0.0038 + Vector((0, 0, -0.0009))], [TOE_R * 0.55, 0.0003], fw,
+                 normal=Vector((0, 0, 1)), sides=5)
+            mb.paint = leg_colour
         back = Vector((0, 1, 0))
-        tube(mb, [foot + Vector((0, 0, -0.002)), foot + back * HALLUX + Vector((0, 0, -0.0042))], [TOE_R, TOE_R * 0.7], lambda t: fw, 'Legs', sides=6)
+        limb(mb, [foot + Vector((0, 0, -0.0022)), foot + back * HALLUX * 0.6 + Vector((0, 0, -0.0038)), foot + back * HALLUX + Vector((0, 0, -0.0044))],
+             [TOE_R, TOE_R * 0.85, TOE_R * 0.6], fw, normal=Vector((0, 0, 1)), sides=6)
+        mb.paint = None
 
 
-def build_mesh(rig, mats):
-    mb = MeshBuilder()
-    build_body(mb)
-    build_neck(mb)
-    build_head(mb)
-    build_tail(mb)
-    build_legs(mb)
-    me = bpy.data.meshes.new('HeronMesh')
-    me.from_pydata([tuple(v) for v in mb.verts], [], mb.faces)
-    names = list(COLORS)
-    for n in names:
-        me.materials.append(mats[n])
-    for poly, mat in zip(me.polygons, mb.face_mats):
-        poly.material_index = names.index(mat)
-        poly.use_smooth = True
-    me.validate()
-    me.update()
-    check_winding(me)
-    obj = bpy.data.objects.new('HeronBody', me)
-    bpy.context.collection.objects.link(obj)
-    obj.parent = rig
-    groups = {b.name: obj.vertex_groups.new(name=b.name) for b in rig.data.bones}
-    for i, ws in enumerate(mb.weights):
-        for bone, w in ws.items():
-            if w > 1e-4:
-                groups[bone].add([i], w, 'REPLACE')
-    obj.modifiers.new('Armature', 'ARMATURE').object = rig
-    return obj
-
-
+# ---------------------------------------------------------------------------------------------
+# Rig and export.
+# ---------------------------------------------------------------------------------------------
 def joints():
     out = {'body': Vector((0, 0, BODY_Z)), 'head': HEAD}
     for i, p in enumerate(NECK):
@@ -407,17 +440,6 @@ def build_armature():
     return rig
 
 
-def make_materials():
-    mats = {}
-    for name, rgb in COLORS.items():
-        m = bpy.data.materials.new(name)
-        bsdf = m.node_tree.nodes['Principled BSDF']
-        bsdf.inputs['Roughness'].default_value = 0.8
-        bsdf.inputs['Base Color'].default_value = (*rgb, 1.0)
-        mats[name] = m
-    return mats
-
-
 def gltf(v):
     return [round(v.x, 5), round(v.z, 5), round(-v.y, 5)]
 
@@ -433,15 +455,24 @@ def export(rig):
     bpy.ops.export_scene.gltf(
         filepath=os.path.abspath(OUT), export_format='GLB', export_yup=True, export_apply=False,
         export_animations=False, export_skins=True, export_morph=False,
-        export_materials='EXPORT', export_texcoords=False, export_extras=True, export_def_bones=False)
+        export_materials='EXPORT', export_texcoords=False, export_extras=True, export_def_bones=False,
+        export_vertex_color='ACTIVE')
     print('wrote', os.path.abspath(OUT), os.path.getsize(OUT), 'bytes')
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    mats = make_materials()
+    mats = flat_materials({'Body': (1.0, 1.0, 1.0)}, 0.8)
+    mats['Body'].name = 'HeronBody'
     rig = build_armature()
-    build_mesh(rig, mats)
+    mb = Builder()
+    build_body(mb)
+    build_wings(mb)
+    build_tail(mb)
+    build_neck(mb)
+    build_head(mb)
+    build_legs(mb)
+    skin('Heron', rig, mb, mats)
     export(rig)
 
 
