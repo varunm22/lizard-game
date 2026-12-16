@@ -125,8 +125,8 @@ the water to the south is `ISLET`.
 
 ## Creatures
 
-They're `FreeRig`s (`src/render/freeRig.ts`): GLBs from `assets-src/owl.py`, `whitetip.py` and
-`sealion.py` (shared builders in `assets-src/common.py`: `MeshBuilder`, `build_free_rig`, ...) whose
+The owls and sharks are `FreeRig`s (`src/render/freeRig.ts`): GLBs from `assets-src/owl.py` and
+`whitetip.py` (shared builders in `assets-src/common.py`: `MeshBuilder`, `build_free_rig`, ...) whose
 bones are unparented joints the game places part by part, as the heron does. Each has its joints in
 the armature's extras.
 
@@ -145,8 +145,10 @@ the armature's extras.
 - **Whitetip reef sharks** (`sharks.ts`): two pups drawn at `SHARK_SIZE` (0.7 of a 0.55 m newborn, about 0.39 m) lying on the sea pool's bed in the mouth,
   tails barely moving. A swimmer within 0.42 m wakes one: it bolts down the channel and out to sea,
   stays away 9 s, and cruises back to its spot. Harmless; startling one is a goal.
-- **Sea lions** (`sealions.ts`): a herd on the islet's north beach (a bull, cows, pups: one model
-  scaled and tinted), breathing and now and then lifting a head. Each lies along the beach's slope
+- **Sea lions** (`sealions.ts`): a herd on the islet's north beach, the beach stage's own bodies
+  (`SeaLionBody` from `sea-lions.glb`: bull, cows, pups) scaled up to real size (`COW_LENGTH`, the
+  islet is seen from afar), some lying flat or curled and some propped up, breathing and now and
+  then lifting a head. Each lies along the beach's slope
   (pitched nose to tail, rolled flank to flank) and is let down until its lowest skin is 1 cm into
   the sand (`lieDown`): level, they buried an end up to half a metre and held the other in the air.
   Out of reach (past the physics terrain), so no colliders. Scenery for the stage to come.
