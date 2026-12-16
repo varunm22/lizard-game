@@ -9,6 +9,7 @@ import { duneColour, duneHeight } from '../dunes/layout';
 import { lagoonColour, lagoonHeight } from '../lagoon/layout';
 import { tunnelsColour, tunnelsHeight } from '../tunnels/layout';
 import { beachColour, beachHeight } from '../beach/layout';
+import { lavaCells, pahoe, pahoehoe } from './basalt';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
 import { basinDip, basinFloor, basinGap } from '../island/basin';
@@ -121,6 +122,9 @@ const MUD = new THREE.Color(0x4a3e2c);
 const LAVA = new THREE.Color(0x353130);
 const LAVA_CREST = new THREE.Color(0x544c46);
 const LAVA_WET = new THREE.Color(0x222020);
+const LAVA_GREY = new THREE.Color(0x4a4846);
+const LAVA_RUST = new THREE.Color(0x4a3a31);
+const LAVA_SEAM = new THREE.Color(0x151415);
 
 /** Colour of the island's ground at (x, z), height y, into `c`. */
 function islandColour(x: number, z: number, y: number, c: THREE.Color) {
@@ -139,10 +143,17 @@ function islandColour(x: number, z: number, y: number, c: THREE.Color) {
   if (sand > 0) c.lerp(tmp.copy(SAND).lerp(WET_SAND, wet), sand);
   const lava = lavaCover(x, z);
   if (lava > 0) {
-    // Ropy crests weathered lighter, cracks and pits darker.
+    // Pahoehoe in its lobes (colour only: the ground's shape is the tests' footing): each lobe its
+    // own shade, fresh black, weathered grey or rusty, ropy crests catching the light, dark seams
+    // between lobes, vesicles pitting the skin.
+    pahoehoe(x, z, 0);
+    const { seam, rope } = pahoe;
+    const lobe = lavaCells(x, z, 0.42, 61, 0.4);
+    tmp.copy(LAVA).lerp(LAVA_GREY, smoothstep(-0.2, 0.8, lobe.id) * 0.6).lerp(LAVA_RUST, smoothstep(0.4, 0.9, valueNoise(x / 0.7 - 3, z / 0.7 + 2, 57)) * 0.5);
     const crest = smoothstep(0.7, 0.95, ridgedNoise(x / 0.22 + 3, z / 0.22 - 8, 11));
-    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.06 + 9, z / 0.06 - 2, 33));
-    tmp.copy(LAVA).lerp(LAVA_CREST, crest).lerp(LAVA_WET, Math.max(wet, 0.6 * pit));
+    tmp.lerp(LAVA_CREST, Math.max(0.6 * crest, 0.5 * rope + 0.2 * smoothstep(0.5, 0.1, lobe.d)));
+    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
+    tmp.lerp(LAVA_SEAM, Math.max(0.85 * seam, 0.4 * pit)).lerp(LAVA_WET, wet);
     c.lerp(tmp, lava);
   }
   const dip = basinDip(x, z);
