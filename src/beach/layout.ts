@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ridgedNoise, smoothstep, valueNoise } from '../world/noise';
+import { lavaCells } from '../world/basalt';
 import { lavaRelief, WATER_Y } from '../world/shore';
 
 /**
@@ -141,49 +142,8 @@ function sandHeight(x: number, z: number): number {
   return ripple + W - 0.035 * smoothstep(0, 0.35, out) - (SEA_FLOOR - 0.035) * smoothstep(0.5, 2.0, out) + ripples + 0.02 * valueNoise(x / 0.8 + 3, z / 0.8, 74) * smoothstep(1, 2, out);
 }
 
-/**
- * Española's lava is old, jointed basalt: it has cracked into blocks and slabs a hand or two across
- * (about the lizard's length here), each tilted a little its own way, with joints between them, and
- * weathered rough. `joints` finds the block at (x, z) on a jittered grid of block centres `size` (m)
- * apart: `edge` is how far from the joint with the next block (in block sizes, 0 on the joint),
- * `id` a number of its own in [-1, 1] and `rise` how far its top stands proud (0..1, tilted).
- */
-const blk = { edge: 1, id: 0, rise: 0 };
-function joints(x: number, z: number, size: number, seed: number) {
-  const gx = x / size;
-  const gz = z / size;
-  const xi = Math.floor(gx);
-  const zi = Math.floor(gz);
-  let d1 = 9;
-  let d2 = 9;
-  let bx = 0;
-  let bz = 0;
-  let fx = 0;
-  let fz = 0;
-  for (let i = -1; i <= 1; i++) {
-    for (let j = -1; j <= 1; j++) {
-      const cx = xi + i;
-      const cz = zi + j;
-      const px = cx + 0.5 + 0.4 * valueNoise(cx, cz, seed);
-      const pz = cz + 0.5 + 0.4 * valueNoise(cx, cz, seed + 1);
-      const d = Math.hypot(gx - px, gz - pz);
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-        bx = cx;
-        bz = cz;
-        fx = px;
-        fz = pz;
-      } else if (d < d2) d2 = d;
-    }
-  }
-  blk.edge = (d2 - d1) * 0.5;
-  blk.id = valueNoise(bx, bz, seed + 2);
-  // Each block's top: its own height, tilted its own way about its middle.
-  const tilt = 1.3 * (valueNoise(bx, bz, seed + 3) * (gx - fx) + valueNoise(bx, bz, seed + 4) * (gz - fz));
-  blk.rise = Math.max(0, Math.min(1, 0.55 + 0.35 * blk.id + tilt));
-  return blk;
-}
+/** Española's lava is old, jointed basalt: it has cracked into blocks and slabs a hand or two across (about the lizard's length here), each tilted a little its own way, with joints between them, and weathered rough (`lavaCells`). */
+const joints = lavaCells;
 
 /** How much of the jointed-block detail to keep at (x, z): all of it in play, fading off past the walls where the ground is coarse. */
 const detail = (x: number, z: number) => smoothstep(6.6, 5.8, Math.max(Math.abs(x), Math.abs(z)));
@@ -196,9 +156,9 @@ const detail = (x: number, z: number) => smoothstep(6.6, 5.8, Math.max(Math.abs(
 export function lavaBlocks(x: number, z: number): number {
   const k = detail(x, z);
   if (k <= 0) return 0;
-  const big = joints(x, z, 0.24, 81);
+  const big = { ...joints(x, z, 0.24, 81, 1.3) };
   const slab = (0.006 + 0.016 * big.rise) * smoothstep(0, 0.07, big.edge);
-  const small = joints(x + 0.37, z - 0.21, 0.1, 85);
+  const small = joints(x + 0.37, z - 0.21, 0.1, 85, 1.3);
   const crack = 0.004 * smoothstep(0.1, 0, small.edge) * smoothstep(0.05, 0.12, big.edge);
   return k * (slab - crack + 0.003 * small.rise * smoothstep(0, 0.2, small.edge));
 }
@@ -332,7 +292,7 @@ export function beachColour(x: number, z: number, y: number, c: THREE.Color) {
     // Lava grit washed onto the sand near the rock.
     c.lerp(LAVA_CREST, smoothstep(0.55, 0.85, valueNoise(x / 0.03, z / 0.03, 89)) * smoothstep(0, 0.5, lava) * 0.6);
     const k = detail(x, z);
-    const big = joints(x, z, 0.24, 81);
+    const big = { ...joints(x, z, 0.24, 81, 1.3) };
     // Each block its own shade of grey-black, some rusty brown, its high side weathered grey.
     tmp.copy(LAVA).lerp(LAVA_BROWN, smoothstep(0.1, 0.8, valueNoise(x / 0.9 + 4, z / 0.9, 90)) * 0.8 + 0.2 * big.id);
     tmp.lerp(LAVA_CREST, k * (0.3 + 0.25 * big.id) * big.rise * smoothstep(0.04, 0.2, big.edge));
@@ -341,7 +301,7 @@ export function beachColour(x: number, z: number, y: number, c: THREE.Color) {
     const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
     tmp.lerp(LAVA_CREST, crest * 0.5).lerp(LAVA_JOINT, 0.35 * pit);
     // The joints and fractures, dark; near the beach the joints are full of sand.
-    const small = joints(x + 0.37, z - 0.21, 0.1, 85);
+    const small = joints(x + 0.37, z - 0.21, 0.1, 85, 1.3);
     const joint = k * Math.max(smoothstep(0.06, 0, big.edge), 0.7 * smoothstep(0.08, 0, small.edge) * smoothstep(0.05, 0.12, big.edge));
     const sandy = smoothstep(0.95, 0.4, lava) + 0.6 * smoothstep(1.2, 0.3, Math.abs(z - fieldZ(x))) * smoothstep(0, 0.4, valueNoise(x / 0.5, z / 0.5, 91));
     tmp.lerp(joint > 0 && sandy > 0.3 && y > W ? SAND_SHADE : LAVA_JOINT, joint * 0.85);
