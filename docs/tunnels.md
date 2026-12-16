@@ -126,9 +126,12 @@ the water to the south is `ISLET`.
 ## Creatures
 
 The owls and sharks are `FreeRig`s (`src/render/freeRig.ts`): GLBs from `assets-src/owl.py` and
-`whitetip.py` (shared builders in `assets-src/common.py`: `MeshBuilder`, `build_free_rig`, ...) whose
-bones are unparented joints the game places part by part, as the heron does. Each has its joints in
-the armature's extras.
+`whitetip.py` (built with the beach creatures' helpers in `assets-src/rigged.py`: `Builder`,
+`curve_loft`, `slab`, `free_rig`, painted in vertex colours) whose bones are unparented joints the
+game places part by part, as the heron does. Each has its joints in the armature's extras, unchanged
+by the realism pass (PR #61): the owl got fine paired spots, a cinnamon-buff spotted breast, barred
+flight and tail feathers and a broad rounded spread wing; the whitetip soft countershading, spots,
+gill slits, cat-like eyes, nostril flaps and curved fins.
 
 - **Barn owls** (`owl.ts`, Galapagos barn owl), drawn at `OWL_SIZE` (0.6) of life size: the lizard has grown since the lagoon and should feel a match for one. One sits on a ledge high in the shady side of the
   `south` and `last` skylight shafts (`ROOSTS`, a block in `make_blocks`), head turning after sounds.
