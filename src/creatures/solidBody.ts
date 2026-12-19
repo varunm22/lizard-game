@@ -301,7 +301,7 @@ export class SolidBody {
       const side = Math.hypot(n.x, n.z);
       if (side < SIDEWAYS) continue;
       const d = (-hit.distance + CLEAR) / side;
-      moved += player.shove((n.x / side) * d, (n.z / side) * d, c);
+      moved += player.shove((n.x / side) * d, (n.z / side) * d, c, true);
     }
     return moved;
   }
