@@ -70,6 +70,7 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
         speed: player.horizontalSpeed,
         grounded: player.grounded,
         climbing: player.climbing,
+        mounted: player.mount !== null,
         swimming: player.swimming,
         swimPitch: player.swimPitch,
         state: states.state,

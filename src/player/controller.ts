@@ -4,7 +4,8 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { IGNORE_STEMS } from '../world/terrain';
+import { ANIMAL_GROUP, IGNORE_STEMS } from '../world/terrain';
+import { riderOf } from './ride';
 
 /**
  * The player's physics: a capsule lying along the lizard's body on Rapier's kinematic character
@@ -67,7 +68,13 @@ const CLIMB_TIME_PER_M = 6;
 const JAM_MOVE = 1e-4;
 const JAM_SHARE = 0.5;
 const JAM_TOI = 1e-3;
-const JAM_LIFT = 5e-4;
+const JAM_LIFTS = [0, 5e-4];
+/**
+ * Held up by an animal (a snake's coil, a tail across the way: thin rounded parts the controller
+ * can't step onto, walkable or not), it clambers over: lifted by up to most of a body's thickness, a
+ * little more each try.
+ */
+const ANIMAL_JAM_LIFTS = [0, 5e-4, 2e-3, 4e-3, 7e-3];
 
 /**
  * Hopping off a cactus top (`hopOff`): up this high (m) and carried along at this speed (m/s) until
@@ -142,6 +149,8 @@ export class PlayerController {
   private lastCarriedLevel = 0;
   /** Collision groups standing still checks against (Rapier's packed membership and filter); default everything. */
   stillGroups: number | undefined = undefined;
+  /** The animal part it's standing on, if any (set by `Ride` before each step). */
+  mount: RAPIER.Collider | null = null;
   /** Collision groups moving checks against; default everything. */
   moveGroups: number | undefined = undefined;
   /** What it can climb onto (Rapier's packed membership and filter): anything but plant stems by default. */
@@ -287,13 +296,29 @@ export class PlayerController {
     // Standing still, bodies passing close by (the other iguanas) are left out: near a moving
     // kinematic body the controller lets a lizard on a slope slip, and nothing should nudge a still one.
     const still = this.grounded && !hasInput && Math.hypot(vx, vz) < 1e-3;
-    this.kcc.computeColliderMovement(this.collider, this.desired, undefined, still ? this.stillGroups : this.moveGroups);
+    // Up on an animal (`Ride`), though, it's standing on one of those bodies, so it keeps to it.
+    // Whoever is riding it (the lizard up on another iguana's back) doesn't hold it back: it walks out from under.
+    const rider = riderOf(this.collider);
+    const pass = rider ? (c: RAPIER.Collider) => c.handle !== rider.handle : undefined;
+    this.kcc.computeColliderMovement(this.collider, this.desired, undefined, still && !this.mount ? this.stillGroups : this.moveGroups, pass);
     let moved = this.kcc.computedMovement();
-    if (Math.hypot(this.desired.x, this.desired.z) > JAM_MOVE && this.jammed(moved)) {
-      for (const lift of [0, JAM_LIFT]) {
-        this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups);
-        moved = this.kcc.computedMovement();
-        if (!this.jammed(moved)) break;
+    if (Math.hypot(this.desired.x, this.desired.z) > JAM_MOVE) {
+      if (this.heldByAnimal(moved)) {
+        // Only a lift that gets it on its way is taken: against a flank too high to clamber, it stays put.
+        const first = { x: moved.x, y: moved.y, z: moved.z };
+        let freed = false;
+        for (const lift of ANIMAL_JAM_LIFTS) {
+          this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups, pass);
+          moved = this.kcc.computedMovement();
+          if ((freed = !this.stalled(moved))) break;
+        }
+        if (!freed) Object.assign(moved, first);
+      } else if (this.jammed(moved)) {
+        for (const lift of JAM_LIFTS) {
+          this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups, pass);
+          moved = this.kcc.computedMovement();
+          if (!this.jammed(moved)) break;
+        }
       }
     }
     this.noteBlockers();
@@ -356,13 +381,30 @@ export class PlayerController {
     this.airTime = this.grounded ? 0 : this.airTime + dt;
   }
 
-  /** The last move got under JAM_SHARE of the way asked along the ground, every hit on it being walkable ground met at once. */
+  /** The last move got under JAM_SHARE of the way asked along the ground. */
+  private stalled(moved: { x: number; z: number }): boolean {
+    return Math.hypot(moved.x, moved.z) <= Math.hypot(this.desired.x, this.desired.z) * JAM_SHARE;
+  }
+
+  /** The last move stalled, every hit on it being walkable ground met at once. */
   private jammed(moved: { x: number; z: number }): boolean {
     const n = this.kcc.numComputedCollisions();
-    if (n === 0 || Math.hypot(moved.x, moved.z) > Math.hypot(this.desired.x, this.desired.z) * JAM_SHARE) return false;
+    if (n === 0 || !this.stalled(moved)) return false;
     for (let i = 0; i < n; i++) {
       const c = this.kcc.computedCollision(i);
       if (!c || c.toi > JAM_TOI || c.normal1.y < 0.7) return false;
+    }
+    return true;
+  }
+
+  /** The last move stalled against animals' bodies met at once, and nothing else (a coil, however steep its side). */
+  private heldByAnimal(moved: { x: number; z: number }): boolean {
+    const n = this.kcc.numComputedCollisions();
+    if (n === 0 || !this.stalled(moved)) return false;
+    for (let i = 0; i < n; i++) {
+      const c = this.kcc.computedCollision(i);
+      const member = (c?.collider?.collisionGroups() ?? 0xffff0000) >>> 16;
+      if (!c || c.toi > JAM_TOI || member === 0xffff || !(member & ANIMAL_GROUP)) return false;
     }
     return true;
   }
