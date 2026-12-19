@@ -22,7 +22,11 @@ plants, lizard model) are reused unchanged.
 
 - `src/level.ts` reads the URL. `terrainHeight` and the ground colours dispatch on it
   (`src/world/terrain.ts`), so `Water`, the camera and the controller work without knowing the level.
-  The dunes' sand ripples are drawn per pixel (`sandShader.ts`) from an `aSand` vertex attribute.
+  The dunes' sand ripples are drawn per pixel (`sandShader.ts`) from an `aSand` vertex attribute,
+  with dark heavy-mineral grains lying in their troughs and soft paler patches; `aLava` gives the open
+  lava pahoehoe ropes and seams per pixel (`floorDetail` from `src/render/lavaDetail.ts`). A strand line
+  of dried wrack and bleached sticks lies along the cove's high-tide mark (`strandLine` in `props.ts`,
+  drawn only, its own random stream).
 - `src/dunes/main.ts` is the level's own main: same fixed-step loop, `?test` driving and
   `advance`/`frame` as the island's. Test hooks are `window.__dunes` (`DunesTestHooks` in
   `src/debug/testHooks.ts`, built in `createDunesHooks.ts`); `window.__game` isn't set.

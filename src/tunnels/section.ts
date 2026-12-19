@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { floorAirGrid } from './layout';
-import { ROCK_DETAIL } from './rock';
+import { ROCK_DETAIL } from '../render/lavaDetail';
 
 /** Colour of the rock's inside, as `rock.ts` draws its back faces. */
 const INSIDE = "vec3(0.025, 0.021, 0.018)";
