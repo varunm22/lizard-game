@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 /**
  * Detail finer than the rock's triangles, worked out per pixel from where the pixel is (the faces are
  * coloured flat, and a face can be a hand across): the lava's high-water lines along the walls, where
@@ -80,3 +82,25 @@ vec3 floorDetail(vec3 col, vec3 p) {
   return col;
 }
 `;
+
+/**
+ * Pahoehoe detail on a toon ground whose geometry carries `aLava` (how bare-lava each vertex is):
+ * rope folds, lobe seams, grain and chips, finer than the ground's grid, faded in with the lava.
+ */
+export function lavaGround(material: THREE.Material, waterY: number) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLava;\nvarying float vLava;\nvarying vec3 vGroundAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLava = aLava;\nvGroundAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vLava;\nvarying vec3 vGroundAt;\n${ROCK_DETAIL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  // Only where the ground is bare rock out of the water: sand washed over the lava, and the sea bed, keep their own look.
+  float bare = smoothstep(0.2, 0.8, vLava) * (1.0 - smoothstep(0.16, 0.3, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(${(waterY - 0.012).toFixed(4)}, ${(waterY + 0.002).toFixed(4)}, vGroundAt.y);
+  if (bare > 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, floorDetail(diffuseColor.rgb, vGroundAt), bare);`,
+      );
+  };
+  material.customProgramCacheKey = () => 'lava-ground';
+}

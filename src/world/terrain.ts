@@ -6,11 +6,12 @@ import { forestCover, lavaCover, sandCover, shoreDistance } from './layout';
 import { carveShore, lavaRelief, WATER_Y } from './shore';
 import { LEVEL } from '../level';
 import { duneColour, duneHeight } from '../dunes/layout';
-import { lagoonColour, lagoonHeight } from '../lagoon/layout';
+import { lagoonColour, lagoonHeight, lagoonLava } from '../lagoon/layout';
 import { tunnelsColour, tunnelsHeight } from '../tunnels/layout';
 import { beachColour, beachHeight } from '../beach/layout';
 import { lavaCells, pahoe, pahoehoe } from './basalt';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
+import { lavaGround } from '../render/lavaDetail';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
 import { basinDip, basinFloor, basinGap } from '../island/basin';
 
@@ -204,8 +205,17 @@ function groundGrid(size: number, cells: number, skip?: (x: number, z: number) =
   geo.setIndex(index);
   geo.computeVertexNormals();
   if (LEVEL === 'dunes') rippleAttribute(geo);
+  if (LAVA_AT) {
+    // How much of each vertex is bare pahoehoe, for its ropes and seams drawn per pixel (`lavaGround`).
+    const lava = new Float32Array(n * n);
+    for (let i = 0; i < n * n; i++) lava[i] = LAVA_AT(positions[i * 3], positions[i * 3 + 2]);
+    geo.setAttribute('aLava', new THREE.BufferAttribute(lava, 1));
+  }
   return geo;
 }
+
+/** Where the ground is bare pahoehoe (0 to 1), on the stages whose lava gets its detail per pixel. */
+const LAVA_AT = LEVEL === 'island' ? lavaCover : LEVEL === 'lagoon' ? lagoonLava : null;
 
 /** Build the toon-shaded ground mesh and its Rapier heightfield collider, plus walls at the edge. */
 export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
@@ -216,6 +226,7 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       ? new THREE.MeshBasicMaterial({ vertexColors: true })
       : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   if (LEVEL === 'dunes') rippleSand(material as THREE.MeshToonMaterial);
+  if (LAVA_AT) lavaGround(material, WATER_Y);
   const inner = new THREE.Mesh(groundGrid(TERRAIN_SIZE, CELLS), material);
   const half = TERRAIN_SIZE / 2;
   const outer =
