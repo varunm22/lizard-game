@@ -47,7 +47,7 @@ const SEA_LOOK = { shallow: '0.42, 0.86, 0.82', deep: '0.16, 0.5, 0.66', alpha: 
 const LOOK = TUNNELS
   ? { shallow: '0.3, 0.42, 0.4', deep: '0.08, 0.16, 0.18', alpha: '0.25, 0.8', wash: 0.2 }
   : LAGOON
-    ? { shallow: '0.46, 0.72, 0.58', deep: '0.14, 0.38, 0.36', alpha: '0.3, 0.86', wash: 0.4 }
+    ? { shallow: '0.44, 0.74, 0.64', deep: '0.12, 0.36, 0.38', alpha: '0.2, 0.8', wash: 0.4 }
     : SEA_LOOK;
 /** Where the water is the sea's rather than LOOK's: in the tunnels, the cove and the tube's flooded mouth (GLSL, of p). */
 const OPEN_SEA = TUNNELS ? 'smoothstep(3.3, 4.1, p.y) * smoothstep(2.6, 3.2, p.x)' : '0.0';
