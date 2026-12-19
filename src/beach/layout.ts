@@ -45,23 +45,26 @@ export function fieldZ(x: number): number {
  * The display rocks: low lava outcrops on the field, each held by a rival male at the start. `r`
  * is the top's radius (m) and `top` its height above the field; the controller climbs 7.5 cm, so
  * they're low enough to climb straight onto. 0 is a young male's, 1 a big old male's, 2 a seasoned one's.
+ * They run west to east in the order to take them on (the user's ask 2026-12-19): the young male's
+ * nearest where the lizard comes ashore, the seasoned one's next, and the old male's at the east end,
+ * on the field's very edge, right above a clear lane down to the bull's sand (between the cows).
  */
 export const DISPLAY_ROCKS = [
-  { x: -1.75, z: 1.55, r: 0.19, top: 0.05, yaw: 0.4 },
-  { x: 0.55, z: 2.25, r: 0.22, top: 0.055, yaw: 2.1 },
-  { x: 2.55, z: 1.35, r: 0.18, top: 0.05, yaw: -0.9 },
+  { x: -2.55, z: 1.15, r: 0.19, top: 0.05, yaw: -2.6 },
+  { x: 1.2, z: 0.6, r: 0.22, top: 0.055, yaw: 3.0 },
+  { x: -0.75, z: 1.65, r: 0.18, top: 0.05, yaw: 2.9 },
 ] as const;
 /** Where a beaten rival goes to sulk, one per rock: out on the edge of the field. */
 export const SULK_SPOTS = [
-  { x: -3.3, z: 2.6 },
-  { x: 1.2, z: 4.1 },
-  { x: 4.2, z: 2.6 },
+  { x: -3.6, z: 2.6 },
+  { x: 2.9, z: 2.9 },
+  { x: -1.4, z: 3.4 },
 ] as const;
-/** Where the females bask together at the back of the field. */
+/** Where the females bask together behind the old male's rock. */
 export const FEMALE_SPOTS = [
-  { x: -0.55, z: 3.75, yaw: 1.4 },
-  { x: -0.15, z: 3.95, yaw: 1.2 },
-  { x: 0.3, z: 3.7, yaw: 1.7 },
+  { x: 0.95, z: 2.15, yaw: 1.4 },
+  { x: 1.45, z: 2.35, yaw: 1.2 },
+  { x: 1.9, z: 2.05, yaw: 1.7 },
 ] as const;
 
 /** The bull's beat: he swims to and fro along the beach this far off the waterline (m), where it's deep enough to dive and play (about 17 cm), between these x. */
@@ -74,13 +77,13 @@ export const COWS = [
   { x: -3.1, z: -1.2, yaw: 2.2, lift: 0 },
   { x: -2.0, z: -0.65, yaw: -2.6, lift: 1 },
   { x: -0.45, z: -1.05, yaw: 1.3, lift: 0 },
-  { x: 0.75, z: -0.4, yaw: -1.9, lift: 0.4 },
+  { x: 0.45, z: -0.55, yaw: -1.9, lift: 0.4 },
   { x: 1.7, z: -1.3, yaw: 2.8, lift: 0 },
 ] as const;
 export const PUPS = [
   { x: -2.35, z: -1.05, yaw: 0.6, mother: 1 },
   { x: -0.05, z: -0.6, yaw: -2.2, mother: 2 },
-  { x: 1.3, z: -0.85, yaw: 1.9, mother: 4 },
+  { x: 2.1, z: -1.0, yaw: 1.9, mother: 4 },
 ] as const;
 
 /** Where the penguins stand on the point, and the loops the swimmers follow off it, in open water clear of the point's lava (tests/beach.spec.ts checks). */

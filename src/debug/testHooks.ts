@@ -659,7 +659,7 @@ export interface BeachTestHooks
     males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean }[];
     owner: (number | 'player' | null)[];
     /** The bout under way: its push (m), his phase and time into it (s), both their wind, and the butts so far. */
-    match: { rival: number; push: number; phase: 'ease' | 'gather' | 'surge'; t: number; wind: number; his: number; hits: { counter: number; butt: number; clash: number } } | null;
+    match: { rival: number; push: number; best: number; phase: 'ease' | 'gather' | 'surge' | 'crouch' | 'lunge'; t: number; wind: number; his: number; hits: { counter: number; butt: number; clash: number; dodge: number; slam: number } } | null;
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
     outDisplayed: number;

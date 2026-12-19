@@ -400,7 +400,8 @@ export class SeaLions {
     const wantedMale = (m: Intruder | undefined) => !!m && m.open && this.wanted(m.x, m.z);
     // A male who comes onto his beach while he's after the lizard takes his attention off it.
     if (this.bullState === 'patrol' || (this.quarry === 'lizard' && this.bullState !== 'back')) {
-      const near = males.findIndex((m) => wantedMale(m) && Math.hypot(m.x - b.pos.x, m.z - b.pos.z) < NOTICE);
+      // A male on his sand he comes for from anywhere on his beat: it's his beach.
+      const near = males.findIndex((m) => wantedMale(m));
       this.quarry = near >= 0 ? near : 'lizard';
       if (near >= 0 && this.bullState === 'charge') {
         this.routs++;
@@ -435,6 +436,11 @@ export class SeaLions {
           this.play(dt);
           want += 0.55 * Math.sin(this.time * 0.8) + this.dartTurn;
           speed = PATROL_SPEED * (1.25 + 0.45 * Math.max(0, body.beat)) * (this.dartLeft > 0 ? 2.6 : 1);
+        }
+        // A male out on his sand, out of reach: he swims over fast to see him off.
+        if (q && stretch) {
+          want = atLizard;
+          speed = CHARGE_SPEED * 1.3;
         }
         b.head(want, this.dartLeft > 0 ? 4 : 1.8, speed, dt);
         // Swimming low, the head up, looking to the beach now and then.

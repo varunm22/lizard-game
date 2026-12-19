@@ -156,7 +156,7 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
         flat: r.npc.flat,
       })),
       owner: [...rivals.owner],
-      match: rivals.match && { rival: rivals.rivals.indexOf(rivals.match.rival), push: rivals.match.bout.push, phase: rivals.match.bout.phase, t: rivals.match.bout.t, wind: rivals.match.bout.wind, his: rivals.match.bout.his, hits: { ...rivals.match.bout.hits } },
+      match: rivals.match && { rival: rivals.rivals.indexOf(rivals.match.rival), push: rivals.match.bout.push, best: rivals.match.bout.best, phase: rivals.match.bout.phase, t: rivals.match.bout.t, wind: rivals.match.bout.wind, his: rivals.match.bout.his, hits: { ...rivals.match.bout.hits } },
       females: rivals.females.map((f) => ({ state: f.state, x: f.npc.feet.x, z: f.npc.feet.z })),
       claiming: rivals.claiming && { ...rivals.claiming },
       outDisplayed: rivals.outDisplayed,

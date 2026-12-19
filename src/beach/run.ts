@@ -94,21 +94,23 @@ export class BeachRun {
     const text = 'Be chosen by a female';
     const r = this.rivals;
     if (this.state === 'home' || r.chosen) return { text, done: true, hint: 'Her eggs will hatch in the dunes.' };
-    if (!this.ashore) return { text, done: false, hint: "Come ashore. The bull won't charge in among his cows, but mind their pups." };
+    if (!this.ashore) return { text, done: false, hint: 'Come ashore. Keep near the cows, away from the pups.' };
     const cold = this.vitals.warmth < WARM_ENOUGH;
     const f = r.suitorFemale;
     if (r.held === OLD_ROCK) {
-      if (cold) return { text, done: false, hint: 'Too cold to impress her. Warm up in the sun, then come back.' };
-      return { text, done: false, hint: f?.state === 'watch' ? 'She is watching. Face her and hold still: you bob for her.' : 'A female is coming over. Face her and hold still to bob for her.' };
+      if (cold) return { text, done: false, hint: 'Too cold to impress her. Bask, then come back.' };
+      return { text, done: false, hint: f?.state === 'watch' ? 'Face her and hold still.' : 'A female is coming. Face her and hold still.' };
     }
     const old = r.rivals[OLD_ROCK];
-    if (old.state === 'routed') return { text, done: false, hint: "The old male's rock is free. Stand on it to claim it." };
-    if (r.match) return { text, done: false, hint: 'Butt (Shift) as he rears up to surge. Hold on (W) through it.' };
-    if (old.state === 'chase') return { text, done: false, hint: "He's after you. Turn and butt heads, or lead him at a walk onto the bull's beach." };
-    if (cold) return { text, done: false, hint: 'Cold, you have no strength to display or fight. Bask on the black lava first.' };
-    if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: "Hungry, you'll tire fast head to head. Eat algae (F): most grows on the drowned rocks offshore." };
-    if (r.shoveWins === 0) return { text, done: false, hint: 'Practise butting heads on a smaller male: butt (Shift) as he rears up to surge.' };
-    return { text, done: false, hint: "The females watch only the old male's rock. Beat him head to head, or let the bull see him off." };
+    if (old.state === 'routed') return { text, done: false, hint: 'His rock is free. Stand on it.' };
+    if (r.match?.rival === old) return { text, done: false, hint: "Drive him down onto the bull's sand." };
+    if (r.match) return { text, done: false, hint: 'Rears up: Shift. Crouches: A/D.' };
+    if (old.state === 'chase') return { text, done: false, hint: 'Turn and butt heads with him.' };
+    if (cold) return { text, done: false, hint: 'Too cold to fight. Bask on black lava.' };
+    if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: 'Hungry. Eat algae (F) first.' };
+    if (r.shoveWins === 0) return { text, done: false, hint: 'Practise on the young male, to the west.' };
+    if (r.shoveWins === 1 && r.rivals[2].state !== 'retreat' && r.rivals[2].state !== 'sulk') return { text, done: false, hint: 'Next, the seasoned male. Or try the old one.' };
+    return { text, done: false, hint: "Butt heads with the old male. Drive him onto the bull's sand." };
   }
 
   /** Its input is held: down. (A shoving match never holds it: it can back off any time.) */
@@ -116,12 +118,13 @@ export class BeachRun {
     return this.wounds.down;
   }
 
-  /** Where the HUD's arrow points: the beach until ashore, then the old male's rock (the bull's beach while he chases). */
+  /** Where the HUD's arrow points: the beach until ashore, then the young male's rock until a rival's beaten, then the old male's (the bull's beach while he chases). */
   target(out: { x: number; z: number; r: number }) {
     this.player.feetAt(1, this.feet);
     if (!this.ashore) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.4, r: 0.3 });
     if (this.rivals.chasing) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.6, r: 0.5 });
-    const best = DISPLAY_ROCKS[OLD_ROCK];
+    // The young male's rock to practise on first, then the old male's.
+    const best = DISPLAY_ROCKS[this.rivals.shoveWins === 0 && this.rivals.outDisplayed === 0 ? 0 : OLD_ROCK];
     return Object.assign(out, { x: best.x, z: best.z, r: best.r });
   }
 

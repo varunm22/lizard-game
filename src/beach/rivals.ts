@@ -38,8 +38,10 @@ const SUBMIT_NOD = -0.22;
  * A male's head (nod, snout up) and chest (rear) through a bout's rhythm: easing, nodding into the
  * lizard; gathering (the tell), head jerked up and chest lifted; surging, head down and driving.
  */
-export const BOUT_NOD: Record<BoutPhase, number> = { ease: 0.12, gather: 0.5, surge: -0.08 };
-export const BOUT_REAR: Record<BoutPhase, number> = { ease: 0.06, gather: 0.24, surge: 0 };
+export const BOUT_NOD: Record<BoutPhase, number> = { ease: 0.12, gather: 0.95, surge: -0.12, crouch: -0.4, lunge: -0.2 };
+export const BOUT_REAR: Record<BoutPhase, number> = { ease: 0.06, gather: 0.5, surge: 0, crouch: -0.12, lunge: 0.1 };
+/** How fast the head and chest go to each phase's pose (1/s): slow into a tell, so it reads, then a snap into the surge or lunge. */
+const BOUT_RATE: Record<BoutPhase, number> = { ease: 12, gather: 5, surge: 30, crouch: 5, lunge: 30 };
 
 /** A rival warns a lizard this near his rock (m), and gives up warning past this. */
 export const WARN = 0.9;
@@ -62,6 +64,10 @@ const YIELD_TURN = 1.2;
 /** A male who walks into a lizard that isn't pushing back butts it aside: this fast (m/s), for this long (s). */
 const BUMP_SPEED = 0.3;
 const BUMP_TIME = 0.25;
+/** A sidestep swings the lizard this far (m) to the side and back over this long (s); his lunge carries him this far on (m). */
+const SIDESTEP = 0.05;
+const SIDESTEP_TIME = 0.45;
+const LUNGE_REACH = 0.035;
 /** After losing or giving in, the lizard can't start shoving again for this long (s). */
 const LOST_GAP = 1.5;
 /** A beaten male sulks this long (s) before coming back to challenge. */
@@ -181,8 +187,9 @@ export class Npc {
     // Head to head, both keep nodding into each other; beaten, head down.
     const goal = this.locked ? BOUT_NOD[this.boutPhase ?? 'ease'] + (this.boutPhase === 'ease' ? 0.05 * Math.sin(performance.now() * 0.01) : 0) : this.flat ? SUBMIT_NOD : displayNod(this.displayT);
     const rear = this.locked ? BOUT_REAR[this.boutPhase ?? 'ease'] : displayRear(this.displayT, this.level);
-    this.model.nod += (goal - this.model.nod) * (1 - Math.exp(-30 * dt));
-    this.model.rear += (rear - this.model.rear) * (1 - Math.exp(-30 * dt));
+    const rate = this.locked ? BOUT_RATE[this.boutPhase ?? 'ease'] : 30;
+    this.model.nod += (goal - this.model.nod) * (1 - Math.exp(-rate * dt));
+    this.model.rear += (rear - this.model.rear) * (1 - Math.exp(-rate * dt));
     this.visual.update(this.states.state, alpha, dt);
     this.model.updateBodySpheres();
   }
@@ -222,6 +229,8 @@ export interface Match {
   /** Where the pair's middle started. */
   mx: number;
   mz: number;
+  /** A sidestep under way: how far through (s) and to which side (1 or -1). */
+  side?: { t: number; dir: number };
 }
 
 /** What the lizard is doing, for the rivals, from the run. */
@@ -238,6 +247,9 @@ export interface Suitor {
   warmth(): number;
   /** Its fullness, 0 to 1: hungry, it starts a bout short of wind. */
   fullness(): number;
+  /** A sidestep (A or D) just pressed, and which way (1 or -1). */
+  dodging(): boolean;
+  dodgeSide(): number;
 }
 
 /**
@@ -642,6 +654,19 @@ export class Rivals {
     const d = Math.hypot(ax, az) || 1;
     ax /= d;
     az /= d;
+    // The old male squares up with his back to the beach, the lizard above him: every exchange it wins
+    // drives him down toward the bull's sand (north, -z). Both set round their middle, head to head.
+    if (r.chaser) {
+      const mx = (pf.x + nf.x) / 2;
+      const mz = (pf.z + nf.z) / 2;
+      ax = 0;
+      az = 1;
+      const half = CONTACT / 2;
+      p.setFeet(this.feet.set(mx, pf.y, mz + half), Math.PI);
+      nf.set(mx, nf.y, mz - half);
+      r.npc.body.setFeet(nf, 0);
+      pf.copy(this.feet);
+    }
     this.match = { rival: r, bout: new Bout(r.bout, 7919 * ++this.bouts + r.rock, startWind(this.suitor.fullness())), ax, az, mx: (pf.x + nf.x) / 2, mz: (pf.z + nf.z) / 2 };
     r.state = 'shove';
     r.npc.locked = true;
@@ -650,24 +675,31 @@ export class Rivals {
     this.answering = null;
     this.bump = null;
     // He squares up head to head; the lizard's facing is its own (it walked in facing him).
-    r.npc.body.setFeet(nf, Math.atan2(ax, az));
+    if (!r.chaser) r.npc.body.setFeet(nf, Math.atan2(ax, az));
   }
 
   private stepMatch(dt: number) {
     const m = this.match!;
     const p = this.suitor.player;
     // Cold, it hasn't the strength.
-    const hit = m.bout.step(dt, this.suitor.pushing(), this.suitor.lunging(), vigour(this.suitor.warmth()));
+    const b = m.bout;
+    const hit = b.step(dt, this.suitor.pushing(), this.suitor.lunging(), vigour(this.suitor.warmth()), this.suitor.dodging());
     if (hit) this.onHit?.(hit);
-    m.rival.npc.boutPhase = m.bout.phase;
-    // Both slide along with the push, the pair's middle moved by it.
+    if (hit === 'dodge') m.side = { t: 0, dir: this.suitor.dodgeSide() };
+    m.rival.npc.boutPhase = b.phase;
+    // Both slide along with the push, the pair's middle moved by it; a sidestep swings the lizard
+    // out to the side and back, and his lunge carries him on past where it stood.
     const half = CONTACT / 2;
-    const cx = m.mx + m.ax * m.bout.push;
-    const cz = m.mz + m.az * m.bout.push;
+    // Winning drives him back, away from the lizard (the axis points from him to it).
+    const cx = m.mx - m.ax * b.push;
+    const cz = m.mz - m.az * b.push;
+    let side = 0;
+    if (m.side && (m.side.t += dt) < SIDESTEP_TIME) side = m.side.dir * SIDESTEP * Math.sin((Math.PI * m.side.t) / SIDESTEP_TIME);
+    const lunge = b.phase === 'lunge' ? LUNGE_REACH * Math.sin((Math.PI * Math.min(b.t, 0.4)) / 0.4) : 0;
     const pf = p.feetAt(1, this.feet);
-    p.carry(cx + m.ax * half - pf.x, 0, cz + m.az * half - pf.z, 0);
+    p.carry(cx + m.ax * half - m.az * side - pf.x, 0, cz + m.az * half + m.ax * side - pf.z, 0);
     const nf = m.rival.npc.body.feetAt(1, m.rival.npc.feet);
-    m.rival.npc.body.carry(cx - m.ax * half - nf.x, 0, cz - m.az * half - nf.z, 0);
+    m.rival.npc.body.carry(cx - m.ax * (half - lunge) - nf.x, 0, cz - m.az * (half - lunge) - nf.z, 0);
     // Nothing holds it there: stop pushing on (backing off), or turn away, and it has given in.
     const turned = Math.abs(wrapAngle(Math.atan2(-m.ax, -m.az) - p.yaw)) > YIELD_TURN;
     const given = this.sinceForward > YIELD_TIME || turned;

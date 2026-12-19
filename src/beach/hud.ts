@@ -4,22 +4,28 @@ import type { BoutHit, BoutPhase } from './bout';
 export interface BoutView {
   /** Who it's up against. */
   name: string;
-  /** How far the lizard has driven him back: -1 beaten back, 1 won. */
+  /** The bar: how far the lizard has driven him (0 to 1 of what wins, or of the way to the bull's sand), and where it loses (the same scale). */
   push: number;
+  lose: number;
+  /** The old male's bar runs to the bull's sand rather than to a win. */
+  toSand: boolean;
   /** Where he is in his rhythm. */
   phase: BoutPhase;
   /** The lizard's wind and his (0 to 1). */
   wind: number;
   his: number;
-  /** The last butt, if just now. */
+  /** The last butt or lunge, if just now. */
   hit: BoutHit | null;
   dazed: boolean;
+  /** Where his head is on screen (px), for the cue over it; null off screen. */
+  at: { x: number; y: number } | null;
 }
 
 /**
- * The beach's own bits of screen, beside the run's (`createDunesHud`): the bout box while head to
- * head with a rival (how far each has pushed, both their wind, and a cue for his rhythm: easing,
- * gathering himself to surge, surging), and a ring filling as the lizard claims a vacant rock.
+ * The beach's own bits of screen, beside the run's (`createDunesHud`): a small bout box while head
+ * to head with a rival (the push bar, both winds and the keys), a cue word over his head when he
+ * gives a tell (BUTT! as he rears up, DODGE! as he crouches) or a hit lands, and a ring filling as
+ * the lizard claims a vacant rock. The user's ask (2026-12-19): glanceable, not instructions to read.
  */
 export interface BeachHud {
   /** The bout under way, or null to hide it. */
@@ -29,37 +35,43 @@ export interface BeachHud {
 }
 
 const CSS = `
-.beach-shove{position:fixed;left:50%;top:118px;transform:translateX(-50%);width:min(320px,calc(100vw - 32px));padding:8px 12px 10px;
-  border-radius:12px;background:#fffffff0;box-shadow:0 4px 16px #0003;font:600 14px system-ui,sans-serif;color:#3a3326;text-align:center;
+.beach-shove{position:fixed;left:50%;top:118px;transform:translateX(-50%);width:min(260px,calc(100vw - 32px));padding:6px 10px 8px;
+  border-radius:12px;background:#fffffff0;box-shadow:0 4px 16px #0003;font:600 13px system-ui,sans-serif;color:#3a3326;text-align:center;
   pointer-events:none;opacity:0;transition:opacity .2s}
 .beach-shove.show{opacity:1}
-.beach-shove .bar{position:relative;height:14px;margin-top:6px;border-radius:7px;background:linear-gradient(90deg,#d9826a,#eee6d6 50%,#6fb3a8)}
+.beach-shove .bar{position:relative;height:12px;margin-top:5px;border-radius:6px;background:linear-gradient(90deg,#d9826a,#eee6d6 50%,#6fb3a8)}
+.beach-shove .bar.sand{background:linear-gradient(90deg,#eee6d6,#e9d9a8 80%,#d9c07a)}
 .beach-shove .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#3a3326}
-.beach-shove .knob{position:absolute;top:-4px;width:12px;height:22px;margin-left:-6px;border-radius:5px;background:#3a3326}
-.beach-shove .hint{margin-top:6px;font:500 13px system-ui,sans-serif;color:#6a5a40;min-height:17px}
-.beach-shove .hint.gather{color:#b8462c;font-weight:800}
-.beach-shove .hint.ease{color:#1d7a6a;font-weight:700}
-.beach-shove .winds{display:flex;gap:10px;margin-top:7px;font:500 11px system-ui,sans-serif;color:#6a5a40}
+.beach-shove .lose{position:absolute;top:-3px;bottom:-3px;width:2px;background:#b8462c}
+.beach-shove .knob{position:absolute;top:-4px;width:10px;height:20px;margin-left:-5px;border-radius:4px;background:#3a3326}
+.beach-shove .keys{margin-top:5px;font:500 11px system-ui,sans-serif;color:#6a5a40}
+.beach-shove .keys b{color:#3a3326}
+.beach-shove .winds{display:flex;gap:10px;margin-top:5px;font:500 10px system-ui,sans-serif;color:#6a5a40}
 .beach-shove .winds>div{flex:1;text-align:left}
-.beach-shove .wind{height:5px;margin-top:2px;border-radius:3px;background:#0001;overflow:hidden}
+.beach-shove .wind{height:4px;margin-top:2px;border-radius:2px;background:#0001;overflow:hidden}
 .beach-shove .wind i{display:block;height:100%;background:#6fb3a8}
 .beach-shove .winds>div:last-child .wind i{background:#d9826a}
-.beach-shove .pop{position:absolute;left:0;right:0;top:-26px;font:800 18px system-ui,sans-serif;color:#1d7a6a;text-shadow:0 1px 3px #fff;opacity:0;transition:opacity .15s}
-.beach-shove .pop.show{opacity:1}
-.beach-shove .pop.clash{color:#b8462c}
+.beach-cue{position:fixed;transform:translate(-50%,-100%);pointer-events:none;font:900 30px system-ui,sans-serif;letter-spacing:.02em;
+  color:#fff;-webkit-text-stroke:2px #3a3326;paint-order:stroke;text-shadow:0 3px 8px #0006;opacity:0;transition:opacity .08s}
+.beach-cue.show{opacity:1}
+.beach-cue.gather{color:#ffcf4a}
+.beach-cue.crouch{color:#7fd6ff}
+.beach-cue.good{color:#8be08b;font-size:24px}
+.beach-cue.bad{color:#ff8a6a;font-size:24px}
 .beach-claim{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);width:54px;height:54px;border-radius:50%;pointer-events:none;
   opacity:0;transition:opacity .2s}
 .beach-claim.show{opacity:1}
 `;
 
-/** The cue under the bar for his rhythm (or the lizard dazed by a clash). */
-const CUES: Record<BoutPhase | 'dazed', string> = {
-  ease: 'He eases off: hold on (W), butt (Shift)',
-  gather: 'He rears up to surge: butt (Shift) now!',
-  surge: "He surges: hold on, don't butt into it",
-  dazed: 'Dazed! Hold on...',
+/** The word over his head: a tell to answer, or what a hit did. */
+const TELLS: Partial<Record<BoutPhase, string>> = { gather: 'BUTT!', crouch: 'DODGE!' };
+const HITS: Record<BoutHit, [string, 'good' | 'bad']> = {
+  counter: ['Counter!', 'good'],
+  butt: ['Butt', 'good'],
+  dodge: ['Dodged!', 'good'],
+  clash: ['Clash!', 'bad'],
+  slam: ['Slammed!', 'bad'],
 };
-const POPS: Record<BoutHit, string> = { counter: 'Counter!', butt: 'Butt', clash: 'Clash!' };
 
 export function createBeachHud(): BeachHud {
   const style = document.createElement('style');
@@ -68,41 +80,50 @@ export function createBeachHud(): BeachHud {
   const box = document.createElement('div');
   box.className = 'beach-shove';
   box.innerHTML =
-    '<div class="pop"></div><span class="title"></span><div class="bar"><div class="mid"></div><div class="knob"></div></div><div class="hint"></div>' +
-    '<div class="winds"><div>Your wind<div class="wind"><i class="me"></i></div></div><div>His wind<div class="wind"><i class="him"></i></div></div></div>';
+    '<span class="title"></span><div class="bar"><div class="mid"></div><div class="lose"></div><div class="knob"></div></div>' +
+    '<div class="winds"><div>You<div class="wind"><i class="me"></i></div></div><div>Him<div class="wind"><i class="him"></i></div></div></div>' +
+    '<div class="keys"><b>W</b> push · <b>Shift</b> butt · <b>A/D</b> dodge</div>';
   document.body.appendChild(box);
+  const bar = box.querySelector('.bar') as HTMLElement;
+  const mid = box.querySelector('.mid') as HTMLElement;
+  const lose = box.querySelector('.lose') as HTMLElement;
   const knob = box.querySelector('.knob') as HTMLElement;
-  const hint = box.querySelector('.hint') as HTMLElement;
   const title = box.querySelector('.title') as HTMLElement;
-  const pop = box.querySelector('.pop') as HTMLElement;
   const me = box.querySelector('.me') as HTMLElement;
   const him = box.querySelector('.him') as HTMLElement;
+  const cue = document.createElement('div');
+  cue.className = 'beach-cue';
+  document.body.appendChild(cue);
   const ring = document.createElement('div');
   ring.className = 'beach-claim';
   document.body.appendChild(ring);
   let lastCue = '';
-  let lastPop = '';
+  const pct = (v: number) => `${(100 * Math.max(0, Math.min(1, v))).toFixed(1)}%`;
   return {
     shove(v) {
       box.classList.toggle('show', v !== null);
+      const hit = v?.hit ? HITS[v.hit] : null;
+      const tell = v && !v.dazed ? TELLS[v.phase] : undefined;
+      const word = !v || !v.at ? '' : hit ? hit[0] : v.dazed ? 'Dazed' : (tell ?? '');
+      const kind = hit ? hit[1] : v?.dazed ? 'bad' : (v?.phase ?? '');
+      if (`${word}|${kind}` !== lastCue) {
+        lastCue = `${word}|${kind}`;
+        cue.className = `beach-cue ${kind}${word ? ' show' : ''}`;
+        if (word) cue.textContent = word;
+      }
+      if (v?.at) {
+        cue.style.left = `${v.at.x.toFixed(0)}px`;
+        cue.style.top = `${(v.at.y - 12).toFixed(0)}px`;
+      }
       if (v === null) return;
-      title.textContent = `Head to head: the ${v.name} male`;
-      knob.style.left = `${(50 + 50 * Math.max(-1, Math.min(1, v.push))).toFixed(1)}%`;
+      title.textContent = v.toSand ? 'Drive the old male onto the sand' : `vs the ${v.name} male`;
+      bar.classList.toggle('sand', v.toSand);
+      mid.style.display = v.toSand ? 'none' : '';
+      // The sand bar runs from his rock (left) to the bull's sand (right); the other runs from lost (left) to won (right).
+      knob.style.left = v.toSand ? pct(v.push) : pct(0.5 + 0.5 * v.push);
+      lose.style.left = v.toSand ? pct(v.lose) : pct(0.5 + 0.5 * v.lose);
       me.style.width = `${Math.round(100 * v.wind)}%`;
       him.style.width = `${Math.round(100 * v.his)}%`;
-      const cue = v.dazed ? 'dazed' : v.phase;
-      if (cue !== lastCue) {
-        lastCue = cue;
-        hint.className = `hint ${cue}`;
-        hint.textContent = CUES[cue];
-      }
-      const p = v.hit ?? '';
-      if (p !== lastPop) {
-        lastPop = p;
-        pop.classList.toggle('show', !!p);
-        pop.classList.toggle('clash', p === 'clash');
-        if (p) pop.textContent = POPS[p];
-      }
     },
     claim(t) {
       ring.classList.toggle('show', t !== null);

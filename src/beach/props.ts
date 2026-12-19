@@ -109,7 +109,8 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
     displayRocks.push(o);
     // Broken blocks heaped round its foot, so it reads as a rough outcrop rather than one stone.
     for (let k = 0; k < 5; k++) {
-      const a = d.yaw + (k / 5) * 2 * Math.PI + range(-0.4, 0.4);
+      // Round the old male's rock they lie on its uphill side, leaving the way down to the beach clear: he's driven off it that way.
+      const a = i === 1 ? Math.PI * (0.4 + (1.2 * k) / 5) + range(-0.2, 0.2) : d.yaw + (k / 5) * 2 * Math.PI + range(-0.4, 0.4);
       const rr = d.r * range(0.28, 0.45);
       const dd = d.r * range(0.85, 1.1);
       rock(pick(rockVariants), d.x + Math.sin(a) * dd, d.z + Math.cos(a) * dd, rr, range(0, 2 * Math.PI), range(0.45, 0.8), d.top * range(0.35, 0.7));
