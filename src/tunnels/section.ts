@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { floorAirGrid } from './layout';
+import { ROCK_DETAIL } from './rock';
 
 /** Colour of the rock's inside, as `rock.ts` draws its back faces. */
 const INSIDE = "vec3(0.025, 0.021, 0.018)";
@@ -90,13 +91,14 @@ export function darkenGroundUnderRock(terrain: THREE.Object3D) {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nvarying vec3 vGroundWorld;\nuniform sampler2D floorAir;\nuniform vec2 floorAirScale;\nuniform vec2 floorAirOffset;',
+          `#include <common>\nvarying vec3 vGroundWorld;\n${ROCK_DETAIL}\nuniform sampler2D floorAir;\nuniform vec2 floorAirScale;\nuniform vec2 floorAirOffset;`,
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
   vec2 airUv = vGroundWorld.xz * floorAirScale + floorAirOffset;
-  if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0))) && texture2D(floorAir, airUv).r < 0.5) diffuseColor.rgb = ${INSIDE};`,
+  if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0))) && texture2D(floorAir, airUv).r < 0.5) diffuseColor.rgb = ${INSIDE};
+  else if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0)))) diffuseColor.rgb = floorDetail(diffuseColor.rgb, vGroundWorld);`,
         );
     };
     material.customProgramCacheKey = () => 'ground-under-rock';

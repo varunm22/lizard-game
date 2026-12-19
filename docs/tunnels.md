@@ -62,7 +62,10 @@ the rock mesh at `FLOORS[1]` (0.42 m, on a grid plane so it's exactly flat). The
 - `rock.ts` loads the rock and draws it faceted (non-indexed, one colour per face): `rockColour`
   (stone by facing, toon bands of the baked glow, warm sun patches, sparse moss where sun falls on an
   upward face) times `rockShade` (a fixed key light on the face normal and bands of the baked AO), so
-  lumps and blocks read even unlit. The collider is the indexed mesh, a trimesh
+  lumps and blocks read even unlit. Detail finer than the faces is added per pixel from world
+  position (`ROCK_DETAIL` in `rock.ts`): high-water lines along the walls, pitted grain, clusters of
+  cream and gold bacterial mat on roofs and upper walls, glints on the glaze; the lower floor gets
+  `floorDetail` (pahoehoe ropes, lobe seams, fallen chips) through `darkenGroundUnderRock`. The collider is the indexed mesh, a trimesh
   (`FIX_INTERNAL_EDGES`), so the lizard stands on exactly what is drawn. It also adds the sunbeams,
   slanted additive cylinders under each skylight and into the jameo.
 - Camera (`section.ts`): the follow camera eases in where the tube closes in (`EasedArm`: 0.3 m,
