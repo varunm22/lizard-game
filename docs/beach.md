@@ -56,14 +56,25 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   the end it's an exchange, any movement first a flinch (event `'flinched'`, nothing counted). After
   `backDown` exchanges (2 young, 4 seasoned, never the old male) he slinks off flat (`Npc.flat`, head
   low) to sulk for `SULK` s, then comes back. Walking on into him, facing him, within `CONTACT` starts
-  a shoving match: head to head, both moved by `carry` (the lizard's forward step goes into the
-  match instead); he surges (`SURGE`) and eases (`EASE`); walking on pushes `PLAYER_PUSH`, and a
-  lunge (run pressed, only counted while he eases) adds `BUTT`, both times `vigour(warmth)`. `WIN`
-  either way ends it, pushed back he butts the lizard off (`bump`); and not pushing on for
+  a head-butting bout (`bout.ts`, the user's ask 2026-12-19: a fight that takes practice): head to
+  head, both moved by `carry` (the lizard's forward step goes into the bout instead). He eases off a
+  varying while, gathers himself (the tell: head jerked up, chest lifted, `BOUT_NOD`/`BOUT_REAR`,
+  `tell` s), then surges. Walking on holds on (braces against a surge, pushes as he eases); a lunge
+  (Shift) butts: as he gathers (or `LATE` into the surge) a counter blunts that surge (`BLUNT`) and
+  drives him back `COUNTER`, as he eases a butt (`BUTT`), into a surge a clash (`CLASH` back, dazed
+  `DAZE` s). Both have wind: the lizard's starts from fullness (`startWind`), drains bracing and
+  butting, and comes back while he eases; its push is `vigour(warmth)` times its wind; his surge
+  weakens as counters and butts take his. `BOUT_PROFILES` (each male's `bout`) make the males a
+  ladder: the young one can be out-pushed just holding on, the seasoned one needs butts, the old
+  male (`win` 0.32, surge 2.2, tell 0.32 s) only counters, warm and fed (tuned with scripted players:
+  perfect counters win in about 6 s, 70% of them in about 13 s; butting only as he eases, mashing
+  Shift, or a cold lizard always lose). The box (`BeachHud.shove`) shows the push, both winds and a
+  cue for his phase. `win` (his profile) or `LOSE` back ends it; pushed back he butts the lizard
+  off (`bump`); and not pushing on for
   `YIELD_TIME` or turning `YIELD_TURN` off him is giving in (event `'yielded'`, a loss, his rock his).
   A male touching a lizard that isn't pushing back (it stood still, or he caught it up) butts it
-  aside (`contact`, `bump`), never a match. The old
-  male (push 2.4) can't be shoved: after one display he comes off his rock and chases the lizard at a
+  aside (`contact`, `bump`), never a match. Beaten head to head the old male quits the lek like a
+  routed one (`oldBeaten`, event `'oldBeaten'`). After one display he comes off his rock and chases the lizard at a
   walk (`chase`, `CHASE_PACE`) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
   passes. Charged by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
   away for the run. Standing on a vacant rock for `CLAIM_TIME` claims it; seeing off the male who
@@ -120,8 +131,13 @@ about a quarter to a third, too cold to court, so it must bask on the black lava
 35% fullness (`VITALS.beachStartFullness`, and again after going down): a breeding male has fasted
 holding his rock, so it eats the algae on the lava at the waterline (about 100 patches, most in the splash zone and round the tide pools and the reef, so it can graze without standing in the chilling water; hook `algae()`). Up the beach, the cows are
 cover from the bull, their pups the risk. On the lek, only the old male's rock brings a female, and
-he can't be out-displayed or shoved: the lizard lets him chase it down onto the bull's stretch, and
-the bull charges him off. His rock then claimed and the lizard warm, the female comes over.
+he can't be out-displayed. Either the lizard beats him in a head-butting bout, which takes practice
+on the smaller males and needs it warm (strength) and fed (wind), or it lets him chase it down onto
+the bull's stretch and the bull charges him off (the shortcut; tested walking down three lanes, he
+was routed every time). His rock then claimed and the lizard warm, the female comes over. The
+objective's hint follows the chain like the island's: ashore, then warm (bask), fed (eat), a
+practice bout on a smaller male, then the old male (in a bout: the timing cue; chasing: turn and
+fight, or lead him to the bull), then claim his rock and court her.
 
 ## Run and goals (`run.ts`)
 

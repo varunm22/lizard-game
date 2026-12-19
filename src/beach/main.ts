@@ -46,7 +46,8 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { displayNod, displayRear, EASE, OLD_ROCK, Rivals, RIVALS, SURGE, WIN } from './rivals';
+import { displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
+import { LOSE } from './bout';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
@@ -57,8 +58,8 @@ const TEXT: HudText = {
     "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
     '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
     '<li>You\'re <b>cold</b> from the sea: below half warmth your head-bobs impress nobody and your shove is weak. Bask on the black lava. You\'re <b>hungry</b> too: bite (<b>F</b>) the algae on the lava at the waterline.</li>' +
-    '<li>Rival males hold the rocks and bob their heads at you. <b>Stand your ground</b>, still and facing him, and you bob back: the younger ones back down. Walk on into one to butt heads, lunging (<b>Shift</b>) as he eases off. Back away whenever you like.</li>' +
-    "<li>The females only watch the <b>old male's rock</b>. He's too big to shove, and he chases intruders off. The bull isn't so patient.</li></ul>" +
+    '<li>Rival males hold the rocks and bob their heads at you. <b>Stand your ground</b>, still and facing him, and you bob back: the younger ones back down. Or walk into one to <b>butt heads</b>: hold on (<b>W</b>) through his surges, and butt (<b>Shift</b>) as he <b>rears up</b> to surge (a counter) or eases off. Butting into a surge dazes you. Back away whenever you like.</li>' +
+    "<li>The females only watch the <b>old male's rock</b>. He never backs down and chases intruders off. Beat him head to head (practise on the others, and come warm and fed: that's your strength and wind), or lead him onto the bull's beach.</li></ul>" +
     '<span class="go">Move to start.</span>',
   watched: 'A rival is warning you off!',
   chased: 'Charge!',
@@ -164,6 +165,7 @@ export async function beach() {
     pushing: () => !!rawInput && rawInput.move.y > 0,
     lunging: () => lunged,
     warmth: () => vitals.warmth,
+    fullness: () => vitals.fullness,
   });
   const run: BeachRun = new BeachRun(player, wounds, vitals, sealions, rivals, birds);
   sealions.prey = run.prey;
@@ -227,14 +229,15 @@ export async function beach() {
   rivals.onEvent = (what, rock) => {
     const say: Record<string, [string, string]> = {
       outDisplayed: ['He backs down', 'Out-displayed, he goes off to sulk.'],
-      won: ['Shoved off!', 'He goes off to sulk. His rock is free.'],
-      lost: ['Pushed back', 'He holds his ground. Try again, lunging (Shift) as he eases off.'],
+      won: ['He gives way!', 'He goes off to sulk. His rock is free.'],
+      oldBeaten: ['The old male gives up!', "He quits the lek. His rock, the one the females watch, is free."],
+      lost: ['Driven back', 'Butt (Shift) as he rears up to surge, and hold on (W) through it.'],
       yielded: ['You back off', 'He keeps his rock.'],
       flinched: ['Flinched', 'Hold still, facing him, till your head-bob is done.'],
       claimed: ['Your rock!', 'Hold it: he will be back for it.'],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
-      chase: ['He comes after you!', "Too big to shove. Keep just ahead of him, at a walk."],
+      chase: ['He comes after you!', "Turn and butt heads with him, or lead him at a walk down onto the bull's beach."],
       routed: ['Charged off!', 'The bull sees him off the beach. His rock is free.'],
       lostRock: ['Rock lost', 'Off your rock too long, or pushed off it.'],
       chosen: ['', ''],
@@ -313,9 +316,12 @@ export async function beach() {
   };
   const updateViews = (alpha: number, frameDt: number) => {
     visual.downed = wounds.down;
-    // Its own head-bobs (and push-ups, answering his) as it stands its ground; head to head, leaning in.
-    const nodGoal = rivals.match ? 0.15 + 0.1 * Math.sin(run.time * 10) : displayNod(rivals.playerDisplayT);
-    const rearGoal = rivals.match ? 0.06 : displayRear(rivals.playerDisplayT, rivals.playerLevel);
+    // Its own head-bobs (and push-ups, answering his) as it stands its ground; head to head, leaning in,
+    // driving its head down into a butt, or reeling, dazed, from a clash.
+    const bout = rivals.match?.bout;
+    const butting = !!bout?.last && bout.last.t < 0.18 && bout.last.hit !== 'clash';
+    const nodGoal = bout ? (bout.dazed > 0 ? 0.35 : butting ? -0.15 : 0.15 + 0.1 * Math.sin(run.time * 10)) : displayNod(rivals.playerDisplayT);
+    const rearGoal = bout ? (butting ? 0.14 : 0.06) : displayRear(rivals.playerDisplayT, rivals.playerLevel);
     lizard.nod += (nodGoal - lizard.nod) * (1 - Math.exp(-30 * frameDt));
     lizard.rear += (rearGoal - lizard.rear) * (1 - Math.exp(-30 * frameDt));
     visual.update(states.state, alpha, frameDt);
@@ -341,7 +347,20 @@ export async function beach() {
     eatPrompt(canEat);
     markers.update(frameDt, camera.position);
     const m = rivals.match;
-    beachHud.shove(m && m.push / WIN, !!m && m.t >= SURGE && m.t < SURGE + EASE);
+    const b = m?.bout;
+    beachHud.shove(
+      b
+        ? {
+            name: RIVALS[m.rival.rock].name,
+            push: b.push > 0 ? b.push / b.profile.win : b.push / LOSE,
+            phase: b.phase,
+            wind: b.wind,
+            his: b.his,
+            hit: b.last && b.last.t < 0.5 ? b.last.hit : null,
+            dazed: b.dazed > 0,
+          }
+        : null,
+    );
     beachHud.claim(rivals.claiming && rivals.claiming.t / 2);
     if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
       messageLeft = null;
