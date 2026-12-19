@@ -173,6 +173,8 @@ export async function dunes() {
     player.speedScale = plants.speedScale(tickFeet.x, tickFeet.z, Math.sin(player.yaw), Math.cos(player.yaw));
     pushAnimalsOff(world, player);
     player.step(dt, input);
+    // Walking into a hatchling pushes it along out of the way.
+    if (input.move.y > 0) hatchlings.pushedBy(player, dt);
     if (forcedSteps > 0 && --forcedSteps === 0) forcedInput = null;
     splashes.update(player, dt);
     states.update(movementFacts(player), dt);
