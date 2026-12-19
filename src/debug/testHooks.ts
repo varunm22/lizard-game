@@ -658,11 +658,14 @@ export interface BeachTestHooks
   rivals(): {
     males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean }[];
     owner: (number | 'player' | null)[];
-    match: { rival: number; push: number; t: number } | null;
+    /** The bout under way: its push (m), his phase and time into it (s), both their wind, and the butts so far. */
+    match: { rival: number; push: number; phase: 'ease' | 'gather' | 'surge'; t: number; wind: number; his: number; hits: { counter: number; butt: number; clash: number } } | null;
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
     outDisplayed: number;
     shoveWins: number;
+    /** The old male beaten head to head (he has quit the lek). */
+    oldBeaten: boolean;
     shoveLosses: number;
     claims: number;
     defended: number;

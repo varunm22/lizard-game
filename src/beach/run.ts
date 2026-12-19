@@ -13,6 +13,9 @@ import type { BeachPrey, SeaLions } from './sealions';
 
 export type RunState = 'ready' | 'running' | 'caught' | 'home';
 
+/** Below this fullness the hint sends it to eat before taking on the old male. */
+const HUNGRY = 0.5;
+
 /** Down this long (s) before the lizard is put back. */
 export const CAUGHT_TIME = 2.5;
 
@@ -73,7 +76,7 @@ export class BeachRun {
       { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
       { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
       { id: 'display', label: 'Out-display a rival male', met: () => rivals.outDisplayed > 0 },
-      { id: 'shove', label: 'Win a shoving match', met: () => rivals.shoveWins > 0 },
+      { id: 'shove', label: 'Win a head-butting bout', met: () => rivals.shoveWins > 0 },
       { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },
     ];
     this.goals = new Goals(specs);
@@ -100,9 +103,12 @@ export class BeachRun {
     }
     const old = r.rivals[OLD_ROCK];
     if (old.state === 'routed') return { text, done: false, hint: "The old male's rock is free. Stand on it to claim it." };
-    if (old.state === 'chase') return { text, done: false, hint: "Walk, don't run: keep him on your tail, down onto the bull's beach." };
-    if (cold) return { text, done: false, hint: 'Cold, your displays impress nobody. Bask on the black lava first.' };
-    return { text, done: false, hint: "The females watch only the old male's rock. He's too big to shove, but the bull isn't." };
+    if (r.match) return { text, done: false, hint: 'Butt (Shift) as he rears up to surge. Hold on (W) through it.' };
+    if (old.state === 'chase') return { text, done: false, hint: "He's after you. Turn and butt heads, or lead him at a walk onto the bull's beach." };
+    if (cold) return { text, done: false, hint: 'Cold, you have no strength to display or fight. Bask on the black lava first.' };
+    if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: "Hungry, you'll tire fast head to head. Eat algae (F): most grows on the drowned rocks offshore." };
+    if (r.shoveWins === 0) return { text, done: false, hint: 'Practise butting heads on a smaller male: butt (Shift) as he rears up to surge.' };
+    return { text, done: false, hint: "The females watch only the old male's rock. Beat him head to head, or let the bull see him off." };
   }
 
   /** Its input is held: down. (A shoving match never holds it: it can back off any time.) */

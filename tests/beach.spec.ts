@@ -195,7 +195,8 @@ test('standing its ground facing the young male, the lizard bobs back and he bac
   // The females only come to the old male's rock.
   expect(r.rivals.females.every((f) => f.state === 'bask')).toBe(true);
   expect(r.run.goals.filter((x) => x.done).map((x) => x.id)).toEqual(expect.arrayContaining(['display', 'hold']));
-  expect(r.run.objective.hint).toMatch(/old male's rock/);
+  // The bars come first: it came ashore hungry (35% fullness), so the hint sends it to eat before the old male.
+  expect(r.run.objective.hint).toMatch(/Eat algae/);
   expect(errors).toEqual([]);
 });
 
@@ -277,7 +278,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
   expect(errors).toEqual([]);
 });
 
-test('the old male cannot be shoved; the seasoned one can, lunging as he eases off, but not by a cold lizard; backing off gives in, and nothing holds the lizard', async ({ page }) => {
+test('head-butting bouts: the old male beats a lizard that only butts as he eases, and a cold one, but a warm, fed lizard countering his surges wins and he quits the lek; butting into a surge dazes; the seasoned male out-pushes one that only holds on; backing off gives in, and nothing holds the lizard', async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -285,12 +286,23 @@ test('the old male cannot be shoved; the seasoned one can, lunging as he eases o
       if (input) g.setInput(input, Math.round(s * 60));
       g.advance(Math.round(s * 60));
     };
-    const butt = (n: number) => {
-      for (let i = 0; i < n && g.rivals().match; i++) {
-        const easing = g.rivals().match!.t >= 0.7;
-        g.setInput({ move: { x: 0, y: 1 }, run: easing && i % 2 === 0 } as never, 3);
-        g.advance(3);
+    // Holding on (W) throughout, butting (Shift) by `when`: 'ease' as he eases off, 'counter' a beat (0.15 s) into
+    // his gathering himself (the tell), 'surge' into his surge, or never.
+    const fight = (when: 'ease' | 'counter' | 'surge' | null, s = 30) => {
+      let into = 0;
+      let since = 99;
+      let dazed = false;
+      for (let f = 0; f < s * 60 && g.rivals().match; f++) {
+        const m = g.rivals().match!;
+        into = m.phase === 'gather' ? into + 1 : 0;
+        since++;
+        const go = since > 30 && (when === 'counter' ? into === 9 : when === 'ease' ? m.phase === 'ease' && m.t > 0.1 : when === 'surge' ? m.phase === 'surge' && m.t > 0.2 : false);
+        if (go) since = 0;
+        g.setInput({ move: { x: 0, y: 1 }, run: go } as never, 1);
+        g.advance(1);
+        dazed ||= (g.rivals().match?.hits.clash ?? 0) > 0;
       }
+      return dazed;
     };
     const engage = (i: number) => {
       const m = g.rivals().males[i];
@@ -298,19 +310,36 @@ test('the old male cannot be shoved; the seasoned one can, lunging as he eases o
       for (let k = 0; k < 60 && !g.rivals().match; k++) steps(0.1, { move: { x: 0, y: 0.6 } });
       return !!g.rivals().match;
     };
-    // The old male: butting all the way, the lizard loses.
+    const warmFed = () => g.setVitals({ warmth: 0.8, fullness: 0.8 });
+    // The old male: butting only as he eases, the lizard is driven back.
+    warmFed();
     const oldEngaged = engage(1);
-    butt(300);
-    const old = { losses: g.rivals().shoveLosses, wins: g.rivals().shoveWins, owner: g.rivals().owner[1] };
+    fight('ease');
+    const easeOnly = { losses: g.rivals().shoveLosses, wins: g.rivals().shoveWins, owner: g.rivals().owner[1] };
     g.restart();
     g.pause({ rivals: false });
-    // The seasoned male, the lizard cold: pushing and butting, it can't win.
-    g.setVitals({ warmth: 0.3 });
-    const coldEngaged = engage(2);
-    butt(300);
-    const cold = { losses: g.rivals().shoveLosses, wins: g.rivals().shoveWins };
+    // Cold, even countering, it hasn't the strength.
+    g.setVitals({ warmth: 0.3, fullness: 0.8 });
+    engage(1);
+    fight('counter');
+    const cold = { losses: g.rivals().shoveLosses - easeOnly.losses, wins: g.rivals().shoveWins };
     g.restart();
-    g.setVitals({ warmth: 0.7 });
+    // Butting into his surge: a clash, and the lizard is dazed.
+    warmFed();
+    engage(1);
+    const clashed = fight('surge', 3);
+    g.restart();
+    // Warm and fed, countering each surge as he rears up: he tires, gives up and quits the lek.
+    warmFed();
+    engage(1);
+    let counters = 0;
+    for (let k = 0; k < 30 * 60 && g.rivals().match; k += 60) {
+      counters = g.rivals().match!.hits.counter;
+      fight('counter', 1);
+    }
+    const beaten = { wins: g.rivals().shoveWins, oldBeaten: g.rivals().oldBeaten, state: g.rivals().males[1].state, owner: g.rivals().owner[1], counters };
+    g.restart();
+    warmFed();
     // Walked into, then backed away from: it gives in and walks off, no worse off.
     const yieldEngaged = engage(2);
     const losses = g.rivals().shoveLosses;
@@ -321,26 +350,31 @@ test('the old male cannot be shoved; the seasoned one can, lunging as he eases o
     steps(1.6);
     const engaged = engage(2);
     const held = g.run().held;
-    // Pushing without butting: three seconds, no way through.
-    steps(3, { move: { x: 0, y: 1 } });
-    const pushOnly = g.rivals().match?.push ?? null;
-    butt(300);
-    return { oldEngaged, old, coldEngaged, cold, yieldEngaged, backed, engaged, held, pushOnly, rivals: g.rivals() };
+    // Holding on without butting, the seasoned male drives it back.
+    const before = g.rivals().shoveLosses;
+    fight(null, 20);
+    const holdOnly = g.rivals().shoveLosses - before;
+    steps(1.6);
+    engage(2);
+    fight('counter');
+    return { oldEngaged, easeOnly, cold, clashed, beaten, yieldEngaged, backed, engaged, held, holdOnly, rivals: g.rivals() };
   });
   expect(r.oldEngaged).toBe(true);
-  expect(r.old).toMatchObject({ wins: 0, owner: 1 });
-  expect(r.old.losses).toBeGreaterThan(0);
-  expect(r.coldEngaged).toBe(true);
-  expect(r.cold.wins).toBe(0);
+  expect(r.easeOnly).toMatchObject({ wins: 0, owner: 1 });
+  expect(r.easeOnly.losses).toBeGreaterThan(0);
+  expect(r.cold).toMatchObject({ wins: 0, losses: 1 });
+  expect(r.clashed).toBe(true);
+  expect(r.beaten).toMatchObject({ wins: 1, oldBeaten: true, state: 'routed', owner: null });
+  expect(r.beaten.counters).toBeGreaterThan(2);
   expect(r.yieldEngaged).toBe(true);
   expect(r.backed.match).toBe(false);
   expect(r.backed.losses).toBe(1);
   expect(r.backed.apart).toBeGreaterThan(0.1);
   expect(r.engaged).toBe(true);
   expect(r.held).toBe(false);
-  expect(r.pushOnly).not.toBe(null);
-  expect(Math.abs(r.pushOnly!)).toBeLessThan(0.1);
-  expect(r.rivals.shoveWins).toBe(1);
+  expect(r.holdOnly).toBe(1);
+  // The old male's and the seasoned one's.
+  expect(r.rivals.shoveWins).toBe(2);
   expect(r.rivals.males[2].state).toBe('retreat');
   expect(r.rivals.owner[2]).toBe(null);
   expect(errors).toEqual([]);
