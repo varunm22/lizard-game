@@ -50,8 +50,8 @@ export const ALARM_REACH = 0.6;
 const COOLDOWN = 4;
 /** Swimming his beat, this fast (m/s). */
 const PATROL_SPEED = 0.16;
-/** His head this near the lizard's body (m, skin to skin) hits it, and throws it this far. */
-const HIT_REACH = 0.02;
+/** His head this near the lizard's body (m, skin to skin) hits it (a snapping lunge at the end of his gallop), and throws it this far. */
+const HIT_REACH = 0.035;
 const THROW = 0.12;
 /** A pup gets curious about the lizard within this (m), comes at this speed, and nudges it this far over this long (s). */
 export const PUP_CURIOUS = 0.55;
@@ -272,6 +272,8 @@ export class SeaLions {
       const cow = add('Cow', c.x, c.z, c.yaw, i);
       cow.body.lift = c.lift;
       cow.body.rest = c.lift > 0 ? 0 : 0.8;
+      // Lying, each curls round a little in a crescent, some one way and some the other.
+      cow.body.curl = i % 2 ? -0.9 : 0.8;
       // Her solid body follows how she lies or sits.
       cow.body.pose();
       cow.syncBody(true);
@@ -510,6 +512,8 @@ export class SeaLions {
     this.swimAttitude(b, dt, deep);
     body.lift += (lift - body.lift) * (1 - Math.exp(-5 * dt));
     body.gait += (gait - body.gait) * (1 - Math.exp(-6 * dt));
+    // Charging up the sand he gallops; going back down, he walks.
+    body.run += ((this.bullState === 'charge' && !deep ? 1 : 0) - body.run) * (1 - Math.exp(-5 * dt));
     body.jaw += (jaw - body.jaw) * (1 - Math.exp(-14 * dt));
     if (this.bullState !== 'rear') body.nod *= Math.exp(-6 * dt);
     b.syncBody();
@@ -562,6 +566,8 @@ export class SeaLions {
     }
     // Looking into his turns; nose up at the surface for a breath.
     if (playing) b.body.look += (Math.max(-0.6, Math.min(0.6, turnRate * 0.4)) * b.under - b.body.look) * (1 - Math.exp(-6 * dt));
+    // His body curves into a C round the turn, the hind flippers ruddering.
+    b.body.bend += (Math.max(-1, Math.min(1, turnRate * 0.45)) * (deep ? 1 : 0) - b.body.bend) * (1 - Math.exp(-6 * dt));
     if (deep && this.bullState === 'patrol') b.body.nod = 0.25 * (1 - b.under);
     b.place(b.pos.x, b.pos.z);
   }

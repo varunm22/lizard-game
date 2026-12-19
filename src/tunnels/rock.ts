@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { loadGltf } from '../render/gltf';
 import { FLOORS, JAMEO, rockColour, rockShade, SKYLIGHTS, TOP } from './layout';
+import { ROCK_DETAIL } from '../render/lavaDetail';
+
 
 /** Colour of the rock's inside (its back faces). */
 const ROCK_INSIDE = [0.025, 0.021, 0.018];
@@ -48,11 +50,17 @@ export async function buildRock(url: string, scene: THREE.Scene, world: RAPIER.W
   // stone there rather than straight through to the sky and the tubes beyond.
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRockAt = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRockAt;\n${ROCK_DETAIL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  diffuseColor.rgb = rockDetail(diffuseColor.rgb, vRockAt);
   if (!gl_FrontFacing) diffuseColor.rgb = vec3(${ROCK_INSIDE.map((v) => v.toFixed(3)).join(', ')});`,
-    );
+      );
   };
   const mesh = new THREE.Mesh(flat, material);
   mesh.name = 'rock';

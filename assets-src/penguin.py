@@ -1,17 +1,25 @@
 """Generate a Galapagos penguin (Spheniscus mendiculus) for the beach stage -> src/assets/penguin.glb:
-one skinned mesh on a free rig the game poses (src/beach/birds.ts). Checked against iNaturalist
-photos (standing on lava at the waterline, swimming low with the head up).
+one skinned mesh on a free rig the game poses (src/beach/birds.ts), painted in vertex colours.
+Checked against iNaturalist photos (standing on lava at the waterline, leaning to hop down,
+lying on a ledge, swimming low with the head up).
 
 Run headless with the `bpy` pip package (Blender as a Python module):
 
     python3 assets-src/penguin.py
 
-The smallest banded penguin, 0.11 m tall here (about 0.5 m real, at the game's scale of about a
-fifth). What marks it out: a slaty black back, head and flippers; white underparts with a few
-black speckles; a black band across the upper chest whose ends run down the flanks to the legs, and
-a thinner one above it; a thin white line from the base of the bill over the eye, round the back
-of the cheek and down onto the throat; a stout black bill, pale pink at the base; black-and-pink
-feet. Standing it leans a little forward, flippers held slightly out.
+The smallest banded penguin, 0.105 m tall here (about 0.5 m real, at the game's scale of about a
+fifth). Built as one body, tail to bill, along a curve that rises through the body and bends
+forward through a short thick neck into the head, so the head grows out of the body rather than
+sitting on it. What marks it out:
+- A slim, spindle-shaped body, deepest at the belly, the back nearly straight; a small, flat-crowned
+  head; a long stout bill, black, hooked a little at the tip, the base of the lower mandible pale
+  pinkish and a patch of bare pink skin from the gape to the front of the eye.
+- Slaty black head, back, flippers and tail, the back's feathers faintly edged paler.
+- A thin white line from the base of the bill over the eye, round the back of the black cheek and
+  down onto the throat, where the two meet; below the black throat a white collar, then a narrow
+  black band across the upper chest whose ends run down the flanks to the legs.
+- White underparts with scattered black speckles.
+- Flippers black above, white beneath with a dark leading edge; black feet blotched pink.
 
 Conventions (Blender space, Z up, exported Y up): standing on z = 0, facing -Y (+Z in glTF). Bones
 (unparented): body, head, flipper_L/R, foot_L/R. Extras on the armature: `joints`, `height`.
@@ -19,6 +27,7 @@ Conventions (Blender space, Z up, exported Y up): standing on z = 0, facing -Y (
 
 import math
 import os
+import random
 import sys
 
 import bpy  # noqa: I001 (bpy has to load before mathutils)
@@ -26,142 +35,194 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import srgb  # noqa: E402
-from rigged import Builder, blend, export, flat_materials, free_rig, noise3, skin  # noqa: E402
+from rigged import Builder, blend, curve_loft, export, flat_materials, free_rig, noise3, skin  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'assets', 'penguin.glb')
 
-COLOURS = {
-    'Black': srgb('#25282d'),
-    'Slate': srgb('#3a3f47'),
-    'White': srgb('#eeeee8'),
-    'Bill': srgb('#1c1c1e'),
-    'Pink': srgb('#d9a3a0'),
-    'Feet': srgb('#3a2f30'),
-    'Eye': srgb('#2a1a16'),
+C = {
+    'black': srgb('#16171a'),
+    'slate': srgb('#2b2f36'),
+    'edge': srgb('#4a505a'),
+    'white': srgb('#f1f0ea'),
+    'pink': srgb('#d98f8c'),
+    'bill': srgb('#141414'),
+    'mandible': srgb('#a88684'),
+    'eye': srgb('#3a1d14'),
+    'feet': srgb('#1e1a1a'),
+    'footpink': srgb('#b97c78'),
 }
-# Body sections from the tail up to the throat: (z, half width, half depth, y of the middle).
+
+# The body's centre line, tail to the base of the bill: (y, z, half width, dorsal, ventral radius).
+# Up through the body (dorsal is the back, +y), bending forward through the neck into the head
+# (dorsal is the crown).
 BODY = [
-    (0.010, 0.010, 0.011, 0.006),
-    (0.018, 0.020, 0.020, 0.004),
-    (0.030, 0.027, 0.026, 0.001),
-    (0.044, 0.029, 0.028, -0.001),
-    (0.057, 0.027, 0.026, -0.002),
-    (0.068, 0.022, 0.021, -0.003),
-    (0.077, 0.016, 0.016, -0.004),
-    (0.084, 0.013, 0.014, -0.005),
+    (0.0135, 0.0095, 0.006, 0.0045, 0.006),
+    (0.0095, 0.0165, 0.016, 0.012, 0.016),
+    (0.0045, 0.0280, 0.0212, 0.0178, 0.0215),
+    (0.0010, 0.0420, 0.0228, 0.0194, 0.0232),
+    (-0.0005, 0.0560, 0.0216, 0.0186, 0.0212),
+    (-0.0010, 0.0670, 0.0195, 0.0170, 0.0170),
+    (-0.0010, 0.0760, 0.0148, 0.0140, 0.0128),
+    (-0.0025, 0.0840, 0.0132, 0.0130, 0.0118),
+    (-0.0070, 0.0910, 0.0122, 0.0118, 0.0110),
+    (-0.0135, 0.0945, 0.0106, 0.0094, 0.0094),
+    (-0.0200, 0.0950, 0.0080, 0.0071, 0.0074),
+    (-0.0250, 0.0945, 0.0054, 0.0050, 0.0055),
 ]
-HEAD = Vector((0, -0.006, 0.093))
+EYE = Vector((0.0089, -0.0178, 0.0968))
+BILL = [Vector((0, -0.0245, 0.0946)), Vector((0, -0.0310, 0.0942)), Vector((0, -0.0370, 0.0934)), Vector((0, -0.0408, 0.0920))]
 JOINTS = {
     'body': ((0, 0.004, 0.012), (0, -0.004, 0.08)),
     'head': ((0, -0.005, 0.083), (0, -0.03, 0.093)),
-    'flipper_L': ((0.024, -0.002, 0.068), (0.033, 0.006, 0.034)),
-    'flipper_R': ((-0.024, -0.002, 0.068), (-0.033, 0.006, 0.034)),
-    'foot_L': ((0.009, -0.002, 0.008), (0.011, -0.019, 0.001)),
-    'foot_R': ((-0.009, -0.002, 0.008), (-0.011, -0.019, 0.001)),
+    'flipper_L': ((0.0215, -0.001, 0.068), (0.0315, 0.007, 0.031)),
+    'flipper_R': ((-0.0215, -0.001, 0.068), (-0.0315, 0.007, 0.031)),
+    'foot_L': ((0.0095, -0.002, 0.008), (0.0115, -0.021, 0.001)),
+    'foot_R': ((-0.0095, -0.002, 0.008), (-0.0115, -0.021, 0.001)),
 }
 
 
-def body_at(z):
-    """The body section at height z, eased between the listed ones."""
-    for a, b in zip(BODY, BODY[1:]):
-        if z <= b[0]:
-            t = (z - a[0]) / (b[0] - a[0])
-            t = t * t * (3 - 2 * t)
-            return tuple(p + (q - p) * t for p, q in zip(a, b))
-    return BODY[-1]
+def smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
 
 
-def body_mat(z, front, k):
-    """Plumage by height and how far round toward the front (1 straight ahead)."""
-    if z > 0.0795:
-        return 'White' if front > 0.55 and z < 0.0815 else 'Black'
-    if z > 0.0705:
-        return 'Black'
-    # The lower band's ends run down each flank to the legs.
-    if 0.022 < z and abs(front - 0.32) < 0.13 - 0.6 * max(0.0, 0.035 - z):
-        return 'Black'
-    if front > 0.18:
-        return 'White'
-    return 'Slate'
+def mix(a, b, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def seg_dist(p, a, b):
+    ab = b - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / ab.dot(ab)))
+    return (p - (a + ab * t)).length
+
+
+def line_dist(p, pts):
+    return min(seg_dist(p, a, b) for a, b in zip(pts, pts[1:]))
+
+
+# The white face line, per side: from the base of the bill over the eye, round behind the cheek and
+# down to the throat, where both sides meet.
+def face_line(s):
+    return [Vector((s * x, y, z)) for x, y, z in (
+        (0.0045, -0.0232, 0.0984), (0.0078, -0.0195, 0.0996), (0.0100, -0.0150, 0.0993), (0.0118, -0.0098, 0.0962),
+        (0.0128, -0.0072, 0.0915), (0.0118, -0.0085, 0.0872), (0.0080, -0.0118, 0.0846), (0.0, -0.0128, 0.0838))]
+
+
+LINES = [face_line(1), face_line(-1)]
+rnd = random.Random(12)
+SPECKS = [Vector((rnd.uniform(-0.018, 0.018), 0, rnd.uniform(0.02, 0.058))) for _ in range(14)]
+noise = noise3(4)
+
+
+def plumage(t, a, p):
+    """Colour at body point p, `a` its angle round from the back (0) to the belly (pi)."""
+    front = -math.cos(a)  # 1 straight ahead (the belly side), -1 at the back
+    z = p.z
+    # Head and neck: black, but for the face line and the pink skin at the gape.
+    if z > 0.079 or (t > 0.7 and front < 0.6):
+        d = min(line_dist(p, ln) for ln in LINES)
+        col = mix(C['white'], C['black'], smooth(0.0007, 0.0013, d))
+        g = (p - Vector((math.copysign(0.0058, p.x), -0.0228, 0.0938))).length
+        col = mix(C['pink'], col, smooth(0.0011, 0.0019, g))
+        return col
+    # The back: slate, its feathers faintly edged paler.
+    back = mix(C['slate'], C['edge'], 0.25 * max(0.0, noise(p * 3, 0.004)))
+    # Where the white underparts end round the flanks: well round the sides on the belly, narrowing
+    # to the throat.
+    reach = 0.05 + 0.25 * smooth(0.075, 0.035, z)
+    white_side = smooth(reach - 0.08, reach + 0.04, front)
+    col = mix(back, C['white'], white_side)
+    # A white collar under the black throat, then the black chest band, its ends running down the
+    # flanks to the legs.
+    collar = smooth(0.0795, 0.0765, z)
+    col = mix(C['black'], col, collar)
+    band_z = 0.0685 + 0.0
+    band = smooth(0.0032, 0.0018, abs(z - band_z)) * smooth(-0.3, 0.1, front)
+    flank = smooth(0.0035, 0.0018, abs(front - (reach + 0.02))) * smooth(0.016, 0.03, z) * smooth(0.072, 0.066, z)
+    col = mix(col, C['black'], max(band, flank))
+    # Black speckles on the belly.
+    if front > 0.3 and z < 0.062:
+        for sp in SPECKS:
+            d = math.hypot(p.x - sp.x, p.z - sp.z)
+            if d < 0.0016:
+                col = mix(mix(C['black'], C['white'], 0.25), col, smooth(0.0006, 0.0016, d))
+    return col
 
 
 def build_body(mb):
-    noise = noise3(4)
-    sides = 24
-    zs = [BODY[0][0] + (BODY[-1][0] - BODY[0][0]) * i / 26 for i in range(27)]
-    rings = []
-    for z in zs:
-        _, w, d, cy = body_at(z)
-        ring = []
-        for k in range(sides):
-            a = 2 * math.pi * k / sides  # 0 at the front (-Y), toward +X
-            p = Vector((w * math.sin(a), cy - d * math.cos(a), z))
-            p.x *= 1 + 0.03 * noise(p, 0.01)
-            ring.append(mb.vert(p, blend(z, [(0.07, 'body'), (0.086, 'head')])))
-        rings.append(ring)
-
-    def mat(i, k):
-        return body_mat((zs[i] + zs[i + 1]) / 2, math.cos(2 * math.pi * (k + 0.5) / sides), k)
-    start = mb.mark()
-    mb.loft(rings, mat, cap_start=(Vector((0, 0.008, 0.004)), {'body': 1.0}))
-    # Close the top under the head.
-    c = mb.vert(Vector((0, -0.006, 0.088)), {'head': 1.0})
-    for k in range(sides):
-        mb.face([rings[-1][k], rings[-1][(k + 1) % sides], c], 'Black')
-    mb.outward(start)
-
-
-def build_head(mb):
+    def weights(t, p):
+        return blend(p.z, [(0.074, 'body'), (0.086, 'head')])
+    curve_loft(mb, BODY, 120, 40, weights, plumage, 'Body')
     head = {'head': 1.0}
-
-    def mat(i, k):
-        # Rings from the crown (i = 0) down; k round from the front toward +X.
-        phi = math.pi * (i + 0.5) / 7
-        th = 2 * math.pi * (k + 0.5) / 12
-        front = math.cos(th)
-        side = abs(math.sin(th))
-        # The thin white line: over the eye from the bill, round the back of the cheek, down the throat.
-        brow = 0.95 < phi < 1.3 and side > 0.4 and -0.25 < front < 0.8
-        cheek = 1.3 <= phi < 2.05 and -0.3 < front < 0.12
-        throat = 2.05 <= phi < 2.45 and front > 0.05
-        line = brow or cheek or throat
-        return 'White' if line else 'Black'
-    mb.ellipsoid(HEAD, (0.0165, 0.0135, 0.0135), head, mat, rings=7, sides=12,
-                 axes=(Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))))
-    # Stout bill, pink at the base.
-    base = HEAD + Vector((0, -0.014, -0.001))
-    tip = HEAD + Vector((0, -0.03, -0.004))
-    mb.paddle([base, base + (tip - base) * 0.4, tip], [0.0045, 0.0033, 0.0008], [0.0045, 0.0035, 0.001], lambda t: head,
-              'Bill', Vector((0, 0, 1)), sides=8)
+    # The bill: long and stout, deeper than wide, the tip hooked a little; the lower mandible's
+    # base pale.
+    def bill_col(p):
+        lower = p.z < BILL[0].z - 0.0004 + (p.y - BILL[0].y) * 0.15
+        base = smooth(-0.031, -0.026, p.y)
+        return mix(C['bill'], C['mandible'], base * 0.9) if lower else C['bill']
+    mb.paint = bill_col
+    mb.paddle(BILL, [0.0045, 0.0036, 0.0025, 0.0008], [0.0036, 0.0028, 0.0019, 0.0006], lambda t: head, 'Body', Vector((1, 0, 0)), sides=10)
+    mb.paint = lambda p: C['eye']
     for s in (1, -1):
-        mb.ellipsoid(base + Vector((s * 0.0042, 0.001, -0.0015)), (0.0016, 0.0035, 0.0018), head, 'Pink', rings=3, sides=6)
-        mb.ellipsoid(HEAD + Vector((s * 0.0115, -0.008, 0.002)), (0.0016, 0.0016, 0.0016), head, 'Eye', rings=4, sides=6)
+        e = Vector((s * EYE.x, EYE.y, EYE.z))
+        mb.ellipsoid(e, (0.0017, 0.0017, 0.0014), head, 'Body', rings=4, sides=8,
+                     axes=(Vector((0, -1, 0)), Vector((0, 0, 1)), Vector((s, 0, 0))))
+    mb.paint = lambda p: (0.9, 0.9, 0.9)
+    for s in (1, -1):
+        mb.ellipsoid(Vector((s * (EYE.x + 0.0012), EYE.y - 0.0005, EYE.z + 0.0005)), (0.00045,) * 3, head, 'Body', rings=3, sides=5)
+    mb.paint = None
 
 
 def build_limbs(mb):
     for s, side in ((1, 'L'), (-1, 'R')):
+        # Flipper: a stiff, narrow blade, broadest a third of the way down, rounded at the tip;
+        # black above (outside), white beneath with a dark leading edge.
         a, b = (Vector(p) for p in JOINTS['flipper_' + side])
-        normal = Vector((s, 0.1, 0)).normalized()
-        mb.paddle([a, a + (b - a) * 0.3, a + (b - a) * 0.7, b], [0.0055, 0.008, 0.0065, 0.0015], [0.0025, 0.0018, 0.0012, 0.0006],
-                  lambda t, side=side: {'flipper_' + side: 1.0}, 'Black', normal, sides=8)
+        along = b - a
+        outward = Vector((s, 0.12, 0)).normalized()
+        across = outward.cross(along).normalized()
+        lead = 1 if across.y < 0 else -1
+
+        def fcol(u, v, top, lead=lead):
+            if top:
+                return mix(C['black'], C['slate'], 0.3 * u)
+            edge = smooth(0.55, 0.85, lead * v) + smooth(0.75, 0.95, u)
+            return mix(C['white'], C['black'], edge)
+        mb.slab(a, along, across, outward, lambda v: along.length * (1 - 0.06 * (1 - abs(v))),
+                lambda u: 0.0105 * math.sin(math.pi * (0.18 + 0.82 * u)) ** 0.7 + 0.002,
+                lambda u, v: (0.0022 * (1 - u) + 0.0008) * math.sqrt(max(0.0, 1 - abs(v) ** 4)),
+                lambda u, side=side: {'flipper_' + side: 1.0}, 'Body', nu=10, nv=5, colour=fcol)
+        # Foot: three webbed toes forward, claws at the tips; black, blotched pink.
         a, b = (Vector(p) for p in JOINTS['foot_' + side])
-        mb.paddle([a, a + (b - a) * 0.5, b], [0.003, 0.006, 0.0065], [0.0025, 0.0012, 0.0008],
-                  lambda t, side=side: {'foot_' + side: 1.0}, 'Feet', Vector((0, 0, 1)), sides=6)
-    # The short stiff tail.
-    mb.paddle([Vector((0, 0.012, 0.012)), Vector((0, 0.022, 0.006))], [0.006, 0.002], [0.002, 0.001], lambda t: {'body': 1.0},
-              'Black', Vector((0, 0, 1)), sides=6)
+        along = b - a
+        across = Vector((0, 0, 1)).cross(along).normalized()
+
+        def foot_len(v):
+            return along.length * (0.8 + 0.2 * max(math.exp(-((v - t) / 0.18) ** 2) for t in (-0.75, 0.0, 0.75)))
+
+        def footcol(u, v, top, s=s):
+            k = noise(Vector((u * 0.02, v * 0.01, s)), 0.004)
+            return mix(C['feet'], C['footpink'], 0.7 * smooth(0.35, 0.65, k) * (0.3 + 0.7 * u))
+        mb.slab(a, along, across, Vector((0, 0, 1)), foot_len, lambda u: 0.004 + 0.0085 * smooth(0.0, 0.8, u),
+                lambda u, v: 0.0024 * (1 - u) + 0.0008, lambda u, side=side: {'foot_' + side: 1.0}, 'Body', nu=6, nv=8,
+                bow=lambda u, v: 0.0012 * (1 - u), colour=footcol)
+    # The short, stiff tail, a wedge of black feathers propped behind.
+    mb.slab(Vector((0, 0.0125, 0.0115)), Vector((0, 0.7, -0.6)), Vector((1, 0, 0)), Vector((0, 0.6, 0.7)),
+            lambda v: 0.014 * (1 - 0.15 * abs(v)), lambda u: 0.0105 * (1 - 0.6 * u), lambda u, v: 0.0018 * (1 - 0.6 * u),
+            lambda u: {'body': 1.0}, 'Body', nu=4, nv=4, colour=lambda u, v, top: C['black'])
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    mats = flat_materials(COLOURS, 0.7)
+    mats = flat_materials({'Body': (1.0, 1.0, 1.0)}, 0.7)
+    mats['Body'].name = 'PenguinBody'
     rig = free_rig('Penguin', JOINTS)
     mb = Builder()
     build_body(mb)
-    build_head(mb)
     build_limbs(mb)
     skin('Penguin', rig, mb, mats)
-    rig['height'] = HEAD.z + 0.0135
+    rig['height'] = 0.0955 + 0.0095
     export(os.path.abspath(OUT))
     print('wrote', os.path.abspath(OUT), os.path.getsize(OUT), 'bytes')
 

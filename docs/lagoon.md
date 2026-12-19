@@ -59,7 +59,22 @@ roots, propagules, stranded driftwood, rocks and lava cactus fill it out; more m
 walls are drawn only. Red mangroves are instanced per kind; their `Mangrove` records (`reach`)
 drive the herons' tangle and wading rules.
 
+The mangroves' crowns (realism pass, PR #61) are soft leafy masses: `foliage` in
+`assets-src/lagoon.py` lays props.py's `clump`s (lit as one mass from the crown's middle) where the
+old faceted blobs were and breaks their skin up with single leaves. The clumps' places still come
+from the shared generator and each old blob's 32 draws are skipped (`skip_blob`), so every tree's
+roots, and so the colliders, stayed exactly as they were; the crowns' own shapes and leaves draw
+from a generator per tree. The golden ray has pointed, swept-back wings with a concave trailing
+edge, a raised head with the two-lobed cow nose under it, pelvic fins and a small dorsal fin.
+
 ## Herons (`herons.ts`, `heronBody.ts`, model in `assets-src/heron.py`)
+
+The model (realism pass, PR #61): a stocky, hunched heron painted in vertex colours with the
+shared helpers in `assets-src/rigged.py` (a deep breast lofted with `curve_loft`, folded wings and
+tail as `slab`s with pale-fringed coverts and silvery scapular plumes, a thick ruffled neck with a
+streaked throat, a shaggy crest of loose feathers, yellow lores, a two-tone bill, scaled orange
+legs). The joints are where they were, so the poses and reach are unchanged; it waits with its head
+drawn down (`POSE.rest`) rather than with the neck up.
 
 Six of them, tuning in `HERON`. A heron waits at a spot, head turning, and moves to its next spot
 every 14 to 24 s. It sees the lizard within 2.6 m and ±115° of its bill if nothing solid is between

@@ -35,12 +35,18 @@ class Builder:
     """Vertices (each with bone weights), faces with a material name, and closed pieces."""
 
     def __init__(self):
-        self.verts, self.weights, self.faces, self.mats = [], [], [], []
+        self.verts, self.weights, self.faces, self.mats, self.colours = [], [], [], [], []
+        # While set, each new vertex takes its colour from `paint(point)` (linear RGB): a creature
+        # painted in vertex colours rather than flat materials.
+        self.paint = None
 
-    def vert(self, co, weights):
+    def vert(self, co, weights, colour=None):
         self.verts.append(Vector(co))
         total = sum(weights.values())
         self.weights.append({k: v / total for k, v in weights.items() if v > 1e-4})
+        if colour is None and self.paint:
+            colour = self.paint(Vector(co))
+        self.colours.append(colour)
         return len(self.verts) - 1
 
     def face(self, idx, mat):
@@ -125,6 +131,89 @@ class Builder:
         self.outward(start)
 
 
+    def slab(self, origin, along, across, normal, length, width, thick, weights_at, mat, nu=10, nv=6, bow=None, colour=None):
+        """A flat blade (flipper, webbed foot, wing) seen from above as a planform: from `origin`, `u`
+        (0..1) runs `length(v)` along `along` and `v` (-1..1) `width(u)` / 2 to each side along
+        `across`; it is `thick(u, v)` thick about the mid-surface, which is lifted `bow(u, v)` along
+        `normal`. Closed: a top and bottom grid sewn round the rim. `colour(u, v, top)` paints it."""
+        start = self.mark()
+        o, a, c, n = Vector(origin), Vector(along).normalized(), Vector(across).normalized(), Vector(normal).normalized()
+        grids = []
+        for side in (1, -1):
+            g = []
+            for i in range(nu + 1):
+                u = i / nu
+                row = []
+                for j in range(nv + 1):
+                    vv = -1 + 2 * j / nv
+                    mid = o + a * (u * length(vv)) + c * (vv * width(u) / 2) + n * (bow(u, vv) if bow else 0)
+                    p = mid + n * (side * thick(u, vv) / 2)
+                    row.append(self.vert(p, weights_at(u), colour(u, vv, side > 0) if colour else None))
+                g.append(row)
+            grids.append(g)
+        top, bot = grids
+        for i in range(nu):
+            for j in range(nv):
+                self.face([top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]], mat)
+                self.face([bot[i][j], bot[i][j + 1], bot[i + 1][j + 1], bot[i + 1][j]], mat)
+        rim = [(0, j) for j in range(nv)] + [(i, nv) for i in range(nu)] + [(nu, j) for j in range(nv, 0, -1)] + [(i, 0) for i in range(nu, 0, -1)]
+        for k in range(len(rim)):
+            (i0, j0), (i1, j1) = rim[k], rim[(k + 1) % len(rim)]
+            self.face([top[i0][j0], top[i1][j1], bot[i1][j1], bot[i0][j0]], mat)
+        self.outward(start)
+
+
+def catmull(points, t):
+    """Catmull-Rom through `points` (lists of numbers), t from 0 to 1 over the whole run."""
+    n = len(points) - 1
+    f = min(n - 1e-9, max(0.0, t * n))
+    i = int(f)
+    u = f - i
+    p0 = points[max(i - 1, 0)]
+    p1, p2 = points[i], points[i + 1]
+    p3 = points[min(i + 2, n)]
+    return [0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u ** 3)
+            for a, b, c, d in zip(p0, p1, p2, p3)]
+
+
+def curve_loft(mb, sections, n, sides, weights_at, colour_at, mat, shape=None):
+    """A body lofted along a curve in the YZ plane (a bird standing, its neck bending into a level
+    head): `sections` are (y, z, half width, dorsal radius, ventral radius) control points, eased
+    through. Each ring lies across the curve; angle 0 is dorsal (the side the curve turns from the
+    animal's left (+X) by the right hand), pi ventral. `weights_at(t, p)` and `colour_at(t, a, p)`
+    give each vertex its bones and colour; `shape(t, a, p)` may nudge it (returns a point).
+    Returns the rings' centres and frames as [(t, centre, tangent, dorsal)]."""
+    start = mb.mark()
+    data = [list(s) for s in sections]
+    X = Vector((1, 0, 0))
+    rings, frames = [], []
+    for i in range(n + 1):
+        t = i / n
+        y, z, rx, rd, rv = catmull(data, t)
+        a0 = catmull(data, max(0.0, t - 0.002))
+        a1 = catmull(data, min(1.0, t + 0.002))
+        T = Vector((0, a1[0] - a0[0], a1[1] - a0[1])).normalized()
+        N = T.cross(X).normalized()
+        c = Vector((0, y, z))
+        frames.append((t, c, T, N))
+        ring = []
+        for k in range(sides):
+            a = 2 * math.pi * k / sides
+            ca, sa = math.cos(a), math.sin(a)
+            p = c + X * (rx * sa) + N * ((rd if ca > 0 else rv) * ca)
+            if shape:
+                p = shape(t, a, p)
+            ring.append(mb.vert(p, weights_at(t, p), colour_at(t, a, p)))
+        rings.append(ring)
+    f0, fn = frames[0], frames[-1]
+    mb.loft(rings, lambda i, k: mat, cap_start=(f0[1] - f0[2] * 0.0005, weights_at(0.0, f0[1])),
+            cap_end=(fn[1] + fn[2] * 0.0005, weights_at(1.0, fn[1])))
+    mb.colours[-2] = colour_at(0.0, math.pi, f0[1])
+    mb.colours[-1] = colour_at(1.0, 0.0, fn[1])
+    mb.outward(start)
+    return frames
+
+
 def flat_materials(colors, roughness=0.8):
     mats = {}
     for name, rgb in colors.items():
@@ -166,6 +255,11 @@ def skin(name, rig, mb, mats, offset=(0, 0, 0)):
     me.validate()
     me.update()
     check_winding(me)
+    if any(c is not None for c in mb.colours):
+        col = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        for i, c in enumerate(mb.colours):
+            col.data[i].color = (*(c if c is not None else (1.0, 1.0, 1.0)), 1.0)
+        me.color_attributes.active_color = col
     obj = bpy.data.objects.new(name + 'Body', me)
     bpy.context.collection.objects.link(obj)
     obj.parent = rig
@@ -193,7 +287,8 @@ def blend(t, stops):
 def export(out):
     bpy.ops.export_scene.gltf(
         filepath=out, export_format='GLB', export_yup=True, export_apply=False, export_animations=False,
-        export_skins=True, export_morph=False, export_materials='EXPORT', export_extras=True, export_def_bones=False)
+        export_skins=True, export_morph=False, export_materials='EXPORT', export_extras=True, export_def_bones=False,
+        export_vertex_color='ACTIVE')
 
 
-__all__ = ['Builder', 'blend', 'export', 'flat_materials', 'free_rig', 'gltf_point', 'lerp', 'noise3', 'skin']
+__all__ = ['Builder', 'blend', 'catmull', 'curve_loft', 'export', 'flat_materials', 'free_rig', 'gltf_point', 'lerp', 'noise3', 'skin']

@@ -12,6 +12,10 @@ has long legs feathered whitish down to grey toes. On Galapagos barn owls roost 
 hunt from perches by sound, dropping onto prey with the talons swung forward: the game does that
 (src/tunnels/owl.ts).
 
+Painted in vertex colours on one material (the shared helpers in rigged.py): fine paired spots
+over golden-grey upperparts, cinnamon-buff spotted underparts, barred flight and tail feathers, the
+heart-shaped white disc with its rusty rim and the dark smudge in front of each eye.
+
 Conventions (Blender space, Z up, exported Y up): the owl faces -Y (+Z in glTF), +X is its left,
 perched with its toes on z = 0. There are no clips: the game poses every bone itself, so they are all
 unparented and the game places each directly:
@@ -29,54 +33,60 @@ Extras on the armature, in glTF space (Y up, +Z forward): `joints` (each bone's 
 
 import math
 import os
-import random
 import sys
 
-import bpy  # noqa: I001 (bpy has to load before bmesh and mathutils)
+import bpy  # noqa: I001 (bpy has to load before mathutils)
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import MeshBuilder, build_free_rig, build_skinned, export_skinned, flat_materials, gltf_point, lerp, srgb  # noqa: E402
+from common import srgb  # noqa: E402
+from rigged import Builder, curve_loft, export, flat_materials, free_rig, gltf_point, noise3, skin  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[-1] if sys.argv[-1].endswith('.glb') else os.path.join(HERE, '..', 'src', 'assets', 'owl.glb')
 
-COLORS = {
-    'Back': srgb('#8b7d66'),
-    'Gold': srgb('#b08c56'),
-    'LightSpot': srgb('#efe6d4'),
-    'DarkSpot': srgb('#3e3226'),
-    'Belly': srgb('#cfa874'),
-    'Under': srgb('#ece0c8'),
-    'Bar': srgb('#5f4c38'),
-    'Face': srgb('#ece2cf'),
-    'Rim': srgb('#8a5634'),
-    'Smudge': srgb('#9c6a48'),
-    'Eye': srgb('#0f0b09'),
-    'Bill': srgb('#e3cdb8'),
-    'Leg': srgb('#e0cfae'),
-    'Toe': srgb('#77716a'),
-    'Claw': srgb('#221d19'),
+C = {
+    'grey': srgb('#7d7365'),
+    'gold': srgb('#b48c52'),
+    'buff': srgb('#c9a57c'),
+    'cinnamon': srgb('#b08560'),
+    'under': srgb('#ead9bb'),
+    'white': srgb('#f2ece0'),
+    'dark': srgb('#33281e'),
+    'bar': srgb('#5c4733'),
+    'face': srgb('#efe6d6'),
+    'rim': srgb('#8e5532'),
+    'smudge': srgb('#6e4a35'),
+    'eye': srgb('#0c0908'),
+    'bill': srgb('#e4cfba'),
+    'leg': srgb('#e6d6b8'),
+    'toe': srgb('#7a736b'),
+    'claw': srgb('#211c18'),
 }
 
 SIDES = {'_L': 1, '_R': -1}
-rnd = random.Random(11)
 
 # ---------------------------------------------------------------------------------------------
-# Shape (Blender space, metres).
+# Shape (Blender space, metres). The joints are where the game expects them.
 # ---------------------------------------------------------------------------------------------
-# The body: an egg along its axis from the vent up to the base of the neck, leaning a little
-# forward. Sections: (t along the axis, half width, half depth front to back, forward offset).
 BODY_A = Vector((0, 0.035, 0.055))
 BODY_B = Vector((0, -0.004, 0.205))
-BODY = [(0.0, 0.016, 0.016, 0.0), (0.1, 0.034, 0.033, -0.004), (0.28, 0.048, 0.045, -0.008), (0.5, 0.053, 0.049, -0.009),
-        (0.7, 0.051, 0.046, -0.007), (0.86, 0.044, 0.04, -0.004), (1.0, 0.032, 0.03, 0.0)]
+# The body, vent to neck, leaning a little forward: (y, z, half width, back radius, breast radius).
+BODY = [
+    (0.042, 0.040, 0.010, 0.008, 0.008),
+    (0.036, 0.056, 0.030, 0.024, 0.028),
+    (0.026, 0.088, 0.046, 0.035, 0.045),
+    (0.015, 0.124, 0.053, 0.040, 0.051),
+    (0.006, 0.160, 0.050, 0.038, 0.047),
+    (0.000, 0.188, 0.045, 0.034, 0.041),
+    (-0.002, 0.210, 0.038, 0.031, 0.034),
+    (-0.003, 0.226, 0.022, 0.020, 0.020),
+]
 HEAD_C = Vector((0, -0.006, 0.236))
 HEAD_R = (0.044, 0.038, 0.041)
 NECK = Vector((0, -0.002, 0.205))
-# The facial disc: a heart (point at the chin, notch at the forehead) on the front of the head.
 DISC_C = Vector((0, HEAD_C.y - HEAD_R[1] + 0.004, 0.236))
-DISC_W, DISC_H = 0.046, 0.052
+DISC_W, DISC_H = 0.047, 0.053
 EYE_Z = 0.243
 SHOULDER = Vector((0.04, 0.002, 0.19))
 WRIST = Vector((0.165, -0.004, 0.192))
@@ -85,85 +95,85 @@ HIP = Vector((0.022, 0.004, 0.07))
 ANKLE = Vector((0.025, -0.006, 0.012))
 TAIL = Vector((0, 0.045, 0.082))
 
-
-def body_frame(t):
-    """Point on the body's axis at t and the section there."""
-    for a, b in zip(BODY, BODY[1:]):
-        if t <= b[0]:
-            u = (t - a[0]) / (b[0] - a[0])
-            sec = tuple(lerp(p, q, u) for p, q in zip(a[1:], b[1:]))
-            break
-    else:
-        sec = BODY[-1][1:]
-    return BODY_A.lerp(BODY_B, t), sec
+noise = noise3(31)
+fine = noise3(47)
 
 
-def plumage(co, front, seed):
-    """Which plumage a body face shows: buff spotted dark in front, grey-brown and golden spotted
-    white behind."""
-    r = rnd.random()
-    if front > 0.2:
-        return 'DarkSpot' if r < 0.05 else 'Belly'
-    if front > -0.15:
-        return 'Gold' if r < 0.5 else 'Belly'
-    if r < 0.05:
-        return 'LightSpot'
-    if r < 0.07:
-        return 'DarkSpot'
-    return 'Gold' if (co.z > 0.12 and r < 0.45) else 'Back'
+def smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def shade(col, p, amount=0.06):
+    k = 1 + amount * noise(p, 0.012) + 0.5 * amount * fine(p, 0.003)
+    return tuple(x * k for x in col)
+
+
+def hash2(i, j, k=0):
+    h = math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453
+    return h - math.floor(h)
+
+
+def spots(a, b, size, radius):
+    """Scattered round spots over a 2D pattern space (a, b): 1 inside one, 0 between. Also gives
+    which spot it is (a random number) so each can be dark or pale."""
+    ia, ib = math.floor(a / size), math.floor(b / size)
+    best, which = 9.0, 0.0
+    for da in (-1, 0, 1):
+        for db in (-1, 0, 1):
+            ca, cb = ia + da, ib + db
+            ox, oy = hash2(ca, cb), hash2(ca, cb, 1)
+            d = math.hypot(a / size - (ca + ox), b / size - (cb + oy))
+            if d < best:
+                best, which = d, hash2(ca, cb, 2)
+    return smooth(radius, radius * 0.6, best), which
+
+
+def upper(p, a, b):
+    """Golden-grey upperparts, each feather tipped with a white spot over a dark one (the
+    punctatissima race's fine, dense spotting)."""
+    col = mix(C['grey'], C['gold'], 0.45 + 0.35 * noise(p, 0.02))
+    s, which = spots(a, b, 0.0062, 0.2)
+    sd, _ = spots(a, b + 0.0016, 0.0062, 0.24)
+    col = mix(col, C['dark'], 0.75 * sd * (1 - s))
+    col = mix(col, C['white'], 0.9 * s if which > 0.25 else 0)
+    return shade(col, p)
+
+
+def lower(p, a, b, pale):
+    """Cinnamon-buff underparts paling toward the belly, with small dark spots."""
+    col = mix(C['cinnamon'], C['buff'], 0.4 + 0.3 * noise(p, 0.015))
+    col = mix(col, C['under'], pale)
+    s, which = spots(a, b, 0.0085, 0.18)
+    col = mix(col, C['dark'], 0.8 * s * (which > 0.35))
+    return shade(col, p)
+
+
+# ---------------------------------------------------------------------------------------------
+# Body, head.
+# ---------------------------------------------------------------------------------------------
+def body_colour(t, ang, p):
+    back = math.cos(ang)  # 1 on the back, -1 on the breast
+    u = p.x * 1.0
+    v = p.z
+    lo = lower(p, u, v, 0.25 + smooth(0.13, 0.05, p.z) * 0.55)
+    up = upper(p, u, v)
+    return mix(lo, up, smooth(-0.25, 0.35, back))
+
+
+def fluff(t, ang, p):
+    c = Vector((0, p.y, p.z))
+    d = 0.0016 * noise(p, 0.007) + 0.0008 * fine(p, 0.0025)
+    return p + Vector((p.x, (p.y - BODY_A.lerp(BODY_B, 0.5).y) * 0.4, 0)).normalized() * d if (p - c).length > 0 else p
 
 
 def build_body(mb):
-    mb.begin()
-    sides = 22
-    rings = []
-    steps = 18
-    axis = (BODY_B - BODY_A).normalized()
-    side = Vector((1, 0, 0))
-    fwd = side.cross(axis).normalized() * -1  # toward -Y (the owl's front), across the axis
-    if fwd.y > 0:
-        fwd = -fwd
-    for i in range(steps + 1):
-        t = i / steps
-        c, (w, d, off) = body_frame(t)
-        c = c + fwd * off
-        ring = []
-        for k in range(sides):
-            a = 2 * math.pi * k / sides
-            # Plumage is fluffy: a little lumpy round the ring.
-            bump = 1 + 0.05 * math.sin(3 * a + i * 1.3) + 0.03 * rnd.uniform(-1, 1)
-            p = c + side * (w * math.sin(a) * bump) + fwd * (d * math.cos(a) * bump)
-            ring.append(mb.vert(p, {'body': 1.0}))
-        rings.append(ring)
-
-    def mat(i, k):
-        a = 2 * math.pi * (k + 0.5) / sides
-        co = mb.verts[rings[i][k]]
-        return plumage(co, math.cos(a), i * sides + k)
-    mb.ring_loft(rings, mat)
-    mb.end()
-
-
-def ellipsoid(mb, c, r, weights, mat, rings=7, sides=12, jitter=0.0):
-    mb.begin()
-    top = mb.vert(c + Vector((0, 0, r[2])), weights)
-    bottom = mb.vert(c - Vector((0, 0, r[2])), weights)
-    layers = []
-    for i in range(1, rings):
-        th = math.pi * i / rings
-        layer = []
-        for k in range(sides):
-            ph = 2 * math.pi * k / sides
-            j = 1 + jitter * rnd.uniform(-1, 1)
-            layer.append(mb.vert(c + Vector((r[0] * math.sin(th) * math.cos(ph) * j, r[1] * math.sin(th) * math.sin(ph) * j, r[2] * math.cos(th) * j)), weights))
-        layers.append(layer)
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        mb.face([top, layers[0][k], layers[0][k2]], mat(0, k))
-        mb.face([bottom, layers[-1][k2], layers[-1][k]], mat(rings - 1, k))
-        for i, (a, b) in enumerate(zip(layers, layers[1:])):
-            mb.face([a[k], b[k], b[k2], a[k2]], mat(i + 1, k))
-    mb.end()
+    curve_loft(mb, BODY, 60, 30, lambda t, p: {'body': 1.0}, body_colour, 'Body', shape=fluff)
 
 
 def heart(t):
@@ -173,160 +183,183 @@ def heart(t):
     return x, y
 
 
+def head_colour(p):
+    rel = p - HEAD_C
+    front = -rel.y / HEAD_R[1]
+    col = upper(p, p.x * 1.2, p.z * 1.2)
+    # The crown darker and greyer, the white face (hidden under the disc) round the front.
+    col = mix(col, C['face'], smooth(0.3, 0.6, front))
+    return col
+
+
 def build_head(mb):
     h = {'head': 1.0}
-    # The crown and nape: grey-brown, finely spotted.
-    def head_mat(i, k):
-        ph = 2 * math.pi * (k + 0.5) / 12
-        front = -math.sin(ph)
-        if front > 0.5:
-            return 'Face'
-        r = rnd.random()
-        return 'LightSpot' if r < 0.1 else ('Gold' if r < 0.4 else 'Back')
-    ellipsoid(mb, HEAD_C, HEAD_R, h, head_mat, rings=8, sides=12, jitter=0.02)
-    # The facial disc: a shallow dish, its rim standing forward as a ruff.
-    mb.begin()
-    n = 20
+    mb.paint = head_colour
+    mb.ellipsoid(HEAD_C, HEAD_R, h, 'Body', rings=12, sides=20, wobble=lambda q: 0.025 * noise(q, 0.006))
+    mb.paint = None
+    # The facial disc: a shallow dish, its rim standing forward as a ruff of rusty-tipped feathers.
+    start = mb.mark()
+    n = 32
     layers = []
-    for s in (1.0, 0.85, 0.55, 0.2):
+    for s in (1.0, 0.92, 0.8, 0.55, 0.25):
         layer = []
         for k in range(n):
             t = 2 * math.pi * k / n
             x, y = heart(t)
             px, pz = x * DISC_W * s, (y - 0.15) * DISC_H * s
-            # On the curve of the face, the rim standing forward as a ruff and the middle dished.
             u = min(0.97, (px / (HEAD_R[0] * 1.05)) ** 2 + (pz / (HEAD_R[2] * 1.05)) ** 2)
             front = HEAD_C.y - HEAD_R[1] * math.sqrt(1 - u)
             depth = -0.006 * s ** 4 + 0.004 * (1 - s)
-            layer.append(mb.vert(Vector((px, front + depth, DISC_C.z + pz)), h))
+            p = Vector((px * (1 + 0.03 * fine(Vector((px, 0, pz)), 0.002)), front + depth, DISC_C.z + pz))
+            if s == 1.0:
+                col = C['rim']
+            elif s > 0.85:
+                col = mix(C['rim'], C['face'], 0.55)
+            else:
+                # Inside the disc: white, the dark smudge in front of each eye toward the bill.
+                eye = min(math.hypot(px - 0.0135, pz - (EYE_Z - DISC_C.z) + 0.002), math.hypot(px + 0.0135, pz - (EYE_Z - DISC_C.z) + 0.002))
+                col = mix(C['face'], C['smudge'], 0.85 * smooth(0.013, 0.006, eye))
+            layer.append(mb.vert(p, h, col))
         layers.append(layer)
-    back = [mb.vert(mb.verts[layers[0][k]] * 0.8 + HEAD_C * 0.2, h) for k in range(n)]
-    centre = mb.vert(Vector((0, HEAD_C.y - HEAD_R[1] + 0.006, DISC_C.z - 0.15 * DISC_H * 0.1)), h)
-    for i, (a, b) in enumerate(zip(layers, layers[1:])):
+    back = [mb.vert(mb.verts[layers[0][k]] * 0.8 + HEAD_C * 0.2, h, C['rim']) for k in range(n)]
+    centre = mb.vert(Vector((0, HEAD_C.y - HEAD_R[1] + 0.006, DISC_C.z - 0.15 * DISC_H * 0.1)), h, C['face'])
+    for a, b in zip(layers, layers[1:]):
         for k in range(n):
             k2 = (k + 1) % n
-            mb.face([a[k], b[k], b[k2], a[k2]], 'Rim' if i == 0 else 'Face')
+            mb.face([a[k], b[k], b[k2], a[k2]], 'Body')
     for k in range(n):
         k2 = (k + 1) % n
-        mb.face([layers[-1][k], centre, layers[-1][k2]], 'Face')
-        mb.face([layers[0][k2], back[k2], back[k], layers[0][k]], 'Rim')
-    bc = mb.vert(HEAD_C, h)
+        mb.face([layers[-1][k], centre, layers[-1][k2]], 'Body')
+        mb.face([layers[0][k2], back[k2], back[k], layers[0][k]], 'Body')
+    bc = mb.vert(HEAD_C, h, C['rim'])
     for k in range(n):
-        k2 = (k + 1) % n
-        mb.face([back[k], back[k2], bc], 'Rim')
-    mb.end()
-    # Eyes, dark and set in the disc, each with a rusty smudge toward the bill.
+        mb.face([back[k], back[(k + 1) % n], bc], 'Body')
+    mb.outward(start)
+    # Eyes: black, set in the disc.
     for s in (1, -1):
         e = Vector((0.0145 * s, HEAD_C.y - HEAD_R[1] * 0.93, EYE_Z))
-        ellipsoid(mb, e + Vector((-0.003 * s, 0.001, -0.004)), (0.008, 0.004, 0.009), h, lambda i, k: 'Smudge', rings=4, sides=8)
-        ellipsoid(mb, e, (0.0062, 0.004, 0.0062), h, lambda i, k: 'Eye', rings=5, sides=10)
+        mb.paint = lambda p: C['eye']
+        mb.ellipsoid(e, (0.0058, 0.0036, 0.0060), h, 'Body', rings=5, sides=10)
     # The bill: pale, hooked, half hidden in the feathers between the eyes.
-    mb.begin()
-    base = [Vector((0.0045, DISC_C.y - 0.002, 0.236)), Vector((-0.0045, DISC_C.y - 0.002, 0.236)), Vector((0, DISC_C.y + 0.003, 0.24))]
-    tip = Vector((0, DISC_C.y - 0.01, 0.222))
-    hook = Vector((0, DISC_C.y - 0.006, 0.216))
-    vs = [mb.vert(p, h) for p in base] + [mb.vert(tip, h), mb.vert(hook, h)]
-    mb.face([vs[0], vs[1], vs[3]], 'Bill')
-    mb.face([vs[1], vs[2], vs[3]], 'Bill')
-    mb.face([vs[2], vs[0], vs[3]], 'Bill')
-    mb.face([vs[0], vs[3], vs[4]], 'Bill')
-    mb.face([vs[3], vs[1], vs[4]], 'Bill')
-    mb.face([vs[1], vs[0], vs[4]], 'Bill')
-    mb.end()
+    mb.paint = lambda p: C['bill']
+    path = [Vector((0, DISC_C.y + 0.004, 0.239)), Vector((0, DISC_C.y - 0.004, 0.232)), Vector((0, DISC_C.y - 0.009, 0.224)), Vector((0, DISC_C.y - 0.007, 0.216))]
+    mb.paddle(path, [0.0045, 0.0034, 0.0022, 0.0005], [0.004, 0.0034, 0.0022, 0.0005], lambda t: h, 'Body', Vector((1, 0, 0)), sides=8)
+    mb.paint = None
 
 
-def blade(mb, pts, widths, thick, normal_up, weights_at, top_mat, bottom_mat):
-    """A flattened, pointed blade along `pts` (a feather tract): an elliptical section `widths` wide
-    (across, in the plane whose normal is `normal_up`) and `thick` thick."""
-    mb.begin()
-    rings = []
-    n = len(pts)
-    sides = 8
-    for i, (p, w, t) in enumerate(zip(pts, widths, thick)):
-        axis = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
-        across = normal_up.cross(axis).normalized()
-        up = axis.cross(across).normalized()
-        ring = [mb.vert(p + across * (w * math.cos(2 * math.pi * k / sides)) + up * (t * math.sin(2 * math.pi * k / sides)), weights_at(i / (n - 1)))
-                for k in range(sides)]
-        rings.append(ring)
-    mb.ring_loft(rings, lambda i, k: top_mat(i, k) if math.sin(2 * math.pi * (k + 0.5) / sides) > 0 else bottom_mat(i, k))
-    mb.end()
+# ---------------------------------------------------------------------------------------------
+# Wings, tail.
+# ---------------------------------------------------------------------------------------------
+def flight_colour(u, v, top, feathers, p):
+    """A wing or tail surface: coverts spotted like the back near the root, the flight feathers
+    golden buff crossed by dark bars, greyer at the tips; pale below with faint bars at the tips."""
+    if not top:
+        col = mix(C['white'], C['under'], 0.3 + 0.3 * noise(p, 0.02))
+        bar = 0.5 + 0.5 * math.cos(u * feathers * 2 * math.pi)
+        return mix(col, C['grey'], 0.35 * smooth(0.6, 0.95, u) * smooth(0.6, 0.9, bar))
+    cov = upper(p, p.x * 1.0 + p.y * 0.3, p.z + p.y * 0.8)
+    fl = mix(C['gold'], C['buff'], 0.3 + 0.3 * noise(p, 0.015))
+    bar = 0.5 + 0.5 * math.cos(u * feathers * 2 * math.pi + 0.6 * noise(p, 0.01))
+    fl = mix(fl, C['bar'], 0.7 * smooth(0.65, 0.9, bar))
+    fl = mix(fl, C['grey'], 0.5 * smooth(0.75, 1.0, u))
+    return mix(cov, fl, smooth(0.3, 0.5, (v + 1) / 2 * 0.6 + u * 0.6))
 
 
 def build_folded_wings(mb):
     for suffix, s in SIDES.items():
         w = {f'fold{suffix}': 1.0}
-        pts = [Vector((0.044 * s, -0.004, 0.198)), Vector((0.052 * s, 0.012, 0.165)), Vector((0.05 * s, 0.03, 0.125)),
-               Vector((0.042 * s, 0.05, 0.085)), Vector((0.028 * s, 0.066, 0.05)), Vector((0.012 * s, 0.078, 0.028))]
-        widths = [0.014, 0.03, 0.036, 0.032, 0.022, 0.006]
-        thick = [0.008, 0.012, 0.012, 0.009, 0.006, 0.002]
+        origin = Vector((0.046 * s, -0.004, 0.198))
+        tip = Vector((0.010 * s, 0.080, 0.030))
+        along = tip - origin
+        normal = Vector((s, 0.45, 0.12)).normalized()
+        across = normal.cross(along).normalized()
+        if across.y < 0:
+            across = -across  # +v toward the back edge
 
-        def top(i, k, s=s):
-            r = rnd.random()
-            if i >= 3:
-                return 'Bar' if (i + k) % 3 == 0 else 'Gold'
-            return 'LightSpot' if r < 0.1 else ('Gold' if r < 0.5 else 'Back')
-        blade(mb, pts, widths, thick, Vector((s, 0, 0)), lambda t: w, top, lambda i, k: 'Back')
+        def wcol(u, v, top, s=s, origin=origin, along=along, across=across):
+            p = origin + along * u + across * v * 0.03
+            if not top:
+                return C['grey']
+            cov = upper(p, u * 0.17, v * 0.03)
+            fl = mix(C['gold'], C['buff'], 0.3 + 0.3 * noise(p, 0.015))
+            bar = 0.5 + 0.5 * math.cos(u * 9 * 2 * math.pi + 0.6 * noise(p, 0.01))
+            fl = mix(fl, C['bar'], 0.7 * smooth(0.65, 0.9, bar))
+            fl = mix(fl, C['grey'], 0.45 * smooth(0.8, 1.0, u))
+            return mix(cov, fl, smooth(0.42, 0.62, u + 0.15 * v))
+        mb.slab(origin, along, across, normal, lambda v: along.length * (1.0 - 0.1 * ((v + 1) / 2) ** 2),
+                lambda u: 0.072 * math.sin(math.pi * (0.18 + 0.82 * u)) ** 0.6 + 0.012 * (1 - u),
+                lambda u, v: 0.009 * (1 - u) ** 1.5 + 0.0015, lambda u: w, 'Body', nu=12, nv=8,
+                bow=lambda u, v: 0.009 * (1 - v * v) * (1 - u * u), colour=wcol)
 
 
 def build_spread_wings(mb):
-    """Each wing held out level: a loft of thin airfoil sections from the shoulder to the rounded tip,
-    the arm on `wing`, the hand on `hand`; golden-grey above with barred flight feathers, white below,
-    a soft, slightly ragged trailing edge."""
+    """Each wing held out level: arm on `wing`, hand on `hand`, a broad rounded wing (an owl's,
+    for slow, silent flight), golden buff above with barred flight feathers, white below."""
     for suffix, s in SIDES.items():
-        mb.begin()
-        stations = [  # (span 0..1 along shoulder-wrist-tip, chord, leading edge ahead of the bone, thickness)
-            (0.0, 0.11, 0.03, 0.013), (0.15, 0.13, 0.03, 0.012), (0.33, 0.145, 0.028, 0.011), (0.45, 0.145, 0.025, 0.009),
-            (0.6, 0.138, 0.02, 0.007), (0.75, 0.125, 0.017, 0.006), (0.86, 0.105, 0.014, 0.005), (0.94, 0.078, 0.01, 0.004), (0.985, 0.045, 0.006, 0.003), (1.0, 0.015, 0.002, 0.002)]
-        rings = []
-        for span, chord, lead, th in stations:
-            if span <= 0.35:
-                u = span / 0.35
-                p = Vector((SHOULDER.x * s, SHOULDER.y, SHOULDER.z)).lerp(Vector((WRIST.x * s, WRIST.y, WRIST.z)), u)
-            else:
-                u = (span - 0.35) / 0.65
-                p = Vector((WRIST.x * s, WRIST.y, WRIST.z)).lerp(Vector((TIP.x * s, TIP.y, TIP.z)), u)
-            arm = max(0.0, min(1.0, (0.42 - span) / 0.12))
-            wts = {f'wing{suffix}': arm, f'hand{suffix}': 1 - arm} if 0 < arm < 1 else ({f'wing{suffix}': 1.0} if arm >= 1 else {f'hand{suffix}': 1.0})
-            ragged = 0.006 * rnd.uniform(-1, 1) if span > 0.4 else 0
-            # Section points round the airfoil: leading edge, top, trailing edge, bottom.
-            front = p + Vector((0, -lead, 0))
-            back = p + Vector((0, chord - lead + ragged, 0))
-            sec = [front, front.lerp(back, 0.3) + Vector((0, 0, th)), back + Vector((0, 0, 0.0005)), front.lerp(back, 0.3) - Vector((0, 0, th * 0.5))]
-            rings.append([mb.vert(q, wts) for q in sec])
+        sh = Vector((SHOULDER.x * s, SHOULDER.y, SHOULDER.z))
+        tip = Vector((TIP.x * s, TIP.y, TIP.z))
+        along = Vector((tip.x - sh.x, 0.0, 0.0))
+        L = along.length + 0.01
+        across = Vector((0, 1, 0))
+        normal = Vector((0, 0, 1))
+        origin = sh + Vector((0, 0.038, 0))
 
-        def mat(i, k):
-            top = k in (0, 1)
-            if not top:
-                return 'Under'
-            if i >= 4:
-                return 'Bar' if (i % 2 == 0 and k == 1) else 'Gold'
-            return 'Back' if k == 0 else ('LightSpot' if rnd.random() < 0.1 else 'Gold')
-        mb.ring_loft(rings, mat)
-        mb.end()
+        def weights(u, suffix=suffix):
+            arm = max(0.0, min(1.0, (0.42 - u) / 0.12))
+            if arm >= 1:
+                return {f'wing{suffix}': 1.0}
+            if arm <= 0:
+                return {f'hand{suffix}': 1.0}
+            return {f'wing{suffix}': arm, f'hand{suffix}': 1 - arm}
+
+        def wlen(v):
+            e = (v + 1) / 2  # 0 leading edge, 1 trailing edge
+            return L * (1.0 - 0.18 * e ** 1.6)
+
+        def wwidth(u):
+            return 0.15 * (1 - u ** 2.2) ** 0.6 * (0.9 + 0.1 * math.sin(math.pi * min(1.0, u / 0.7))) + 0.012
+
+        def wcol(u, v, top, s=s, origin=origin):
+            p = origin + Vector((s * u * L, v * 0.07, 0))
+            return flight_colour(u, v, top, 11, p)
+
+        def bow(u, v):
+            # Arched a little (cambered), the leading edge thick, the trailing edge soft and thin.
+            return 0.006 * (1 - v * v) * (1 - u) + 0.003 * (1 - u) * (-v)
+
+        mb.slab(origin, Vector((s, 0, 0)), across, normal, wlen, wwidth,
+                lambda u, v: (0.011 * (1 - u) + 0.002) * (1 - 0.7 * smooth(-0.2, 1.0, v)), weights, 'Body', nu=28, nv=14,
+                bow=bow, colour=lambda u, v, top, wcol=wcol: wcol(u, v, top))
 
 
 def build_tail(mb):
     w = {'tail': 1.0}
-    pts = [TAIL, TAIL + Vector((0, 0.022, -0.026)), TAIL + Vector((0, 0.036, -0.05))]
-    blade(mb, pts, [0.018, 0.026, 0.024], [0.006, 0.004, 0.002], Vector((0, -0.6, 0.8)).normalized(), lambda t: w,
-          lambda i, k: 'Bar' if i == 1 else 'Gold', lambda i, k: 'Under')
+    along = Vector((0, 0.036, -0.05))
+    normal = Vector((0, -0.6, 0.8)).normalized() * -1
+    normal = -normal if normal.y < 0 else normal
+    across = Vector((1, 0, 0))
+
+    def tcol(u, v, top):
+        p = TAIL + along * u + Vector((v * 0.02, 0, 0))
+        if not top:
+            return C['under']
+        col = mix(C['gold'], C['buff'], 0.3 + 0.3 * noise(p, 0.01))
+        bar = 0.5 + 0.5 * math.cos(u * 4 * 2 * math.pi)
+        return shade(mix(col, C['bar'], 0.75 * smooth(0.65, 0.9, bar)), p)
+    mb.slab(TAIL, along, across, normal, lambda v: along.length * 1.15 * (1 - 0.08 * v * v), lambda u: 0.036 + 0.018 * u,
+            lambda u, v: 0.005 * (1 - u) + 0.0012, lambda u: w, 'Body', nu=6, nv=6, colour=tcol)
 
 
-def tube(mb, path, radii, weights, mat, sides=8):
-    mb.begin()
-    rings = []
-    n = len(path)
-    for i, (c, r) in enumerate(zip(path, radii)):
-        axis = (path[min(i + 1, n - 1)] - path[max(i - 1, 0)]).normalized()
-        side = axis.cross(Vector((0, 0, 1)))
-        if side.length < 1e-6:
-            side = Vector((1, 0, 0))
-        side.normalize()
-        up = side.cross(axis).normalized()
-        rings.append([mb.vert(c + r * math.cos(2 * math.pi * k / sides) * side + r * math.sin(2 * math.pi * k / sides) * up, weights) for k in range(sides)])
-    mb.ring_loft(rings, lambda i, k: mat)
-    mb.end()
+# ---------------------------------------------------------------------------------------------
+# Legs.
+# ---------------------------------------------------------------------------------------------
+def limb(mb, pts, radii, weights, colour, normal=Vector((1, 0, 0)), sides=8):
+    pts = [Vector(p) for p in pts]
+    axis = (pts[-1] - pts[0]).normalized()
+    n = normal if abs(axis.dot(normal)) < 0.9 else Vector((0, 1, 0))
+    mb.paint = colour
+    mb.paddle(pts, radii, radii, lambda t: weights, 'Body', n, sides=sides)
+    mb.paint = None
 
 
 def build_legs(mb):
@@ -334,16 +367,19 @@ def build_legs(mb):
         w = {f'leg{suffix}': 1.0}
         hip = Vector((HIP.x * s, HIP.y, HIP.z))
         ankle = Vector((ANKLE.x * s, ANKLE.y, ANKLE.z))
-        # Long legs, feathered whitish to the toes ("knickers" at the top).
-        tube(mb, [hip, hip.lerp(ankle, 0.35), hip.lerp(ankle, 0.75), ankle], [0.013, 0.01, 0.0065, 0.0055], w, 'Leg', sides=8)
+        # Long legs, feathered whitish down toward the toes, the "knickers" fuller at the top.
+        limb(mb, [hip, hip.lerp(ankle, 0.35), hip.lerp(ankle, 0.75), ankle], [0.0135, 0.0105, 0.0068, 0.0056], w,
+             lambda p: shade(mix(C['under'], C['buff'], 0.4 * smooth(0.04, 0.07, p.z)), p, 0.05), sides=10)
         # Toes: two forward, one out to the side (an owl's reversible outer toe), one back.
         for ang, ln in ((-0.25, 0.028), (0.25, 0.026), (1.4 * s, 0.022), (math.pi, 0.018)):
-            d = Vector((math.sin(ang) * (1 if ang in (-0.25, 0.25, math.pi) else 1), -math.cos(ang), 0))
+            d = Vector((math.sin(ang), -math.cos(ang), 0))
             base = ankle + Vector((0, 0, -0.006))
             tip = base + d * ln + Vector((0, 0, -0.004))
-            tube(mb, [base, base.lerp(tip, 0.6), tip], [0.0032, 0.0028, 0.0022], w, 'Toe', sides=6)
+            limb(mb, [base, base.lerp(tip, 0.5), tip], [0.0032, 0.0028, 0.0021], w,
+                 lambda p: shade(C['toe'], p, 0.08), normal=Vector((0, 0, 1)), sides=6)
             claw = tip + d * 0.008 + Vector((0, 0, -0.003))
-            tube(mb, [tip - d * 0.002, tip + d * 0.004, claw], [0.0018, 0.0014, 0.0003], w, 'Claw', sides=5)
+            limb(mb, [tip - d * 0.002, tip + d * 0.004, claw], [0.0018, 0.0013, 0.0003], w, lambda p: C['claw'],
+                 normal=Vector((0, 0, 1)), sides=5)
 
 
 def joints():
@@ -358,20 +394,22 @@ def joints():
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    mats = flat_materials(COLORS)
-    rig = build_free_rig('Owl', joints())
-    mb = MeshBuilder()
+    mats = flat_materials({'Body': (1.0, 1.0, 1.0)}, 0.8)
+    mats['Body'].name = 'OwlBody'
+    rig = free_rig('Owl', {k: (v, v + Vector((0, 0, 0.01))) for k, v in joints().items()})
+    mb = Builder()
     build_body(mb)
     build_head(mb)
     build_folded_wings(mb)
     build_spread_wings(mb)
     build_tail(mb)
     build_legs(mb)
-    build_skinned('Owl', rig, mb, COLORS, mats)
+    skin('Owl', rig, mb, mats)
     rig['joints'] = {k: gltf_point(v) for k, v in joints().items()}
     rig['talons'] = gltf_point(Vector((0, -0.02, 0.0)))
     rig['height'] = round(HEAD_C.z + HEAD_R[2], 4)
-    export_skinned(OUT)
+    export(os.path.abspath(OUT))
+    print('wrote', os.path.abspath(OUT), os.path.getsize(OUT), 'bytes')
 
 
 if __name__ == '__main__':

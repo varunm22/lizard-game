@@ -35,9 +35,11 @@ export function toonify(root: THREE.Object3D) {
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // A creature painted in vertex colours (COLOR_0) keeps them, times its material's colour.
+    const painted = !!mesh.geometry.getAttribute('color');
     const swap = (m: THREE.Material) => {
       const src = m as THREE.MeshStandardMaterial;
-      return new THREE.MeshToonMaterial({ color: src.color, map: src.map, gradientMap: toonGradient(), name: src.name });
+      return new THREE.MeshToonMaterial({ color: src.color, map: src.map, gradientMap: toonGradient(), name: src.name, vertexColors: painted && src.vertexColors });
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
   });
@@ -96,7 +98,11 @@ function joinSkinnedParts(root: THREE.Object3D) {
       const g = p.geometry.clone();
       const n = g.getAttribute('position').count;
       const colour = new Float32Array(n * 3);
-      for (let k = 0; k < n; k++) materials[i].color.toArray(colour, k * 3);
+      const painted = materials[i].vertexColors ? g.getAttribute('color') : undefined;
+      for (let k = 0; k < n; k++) {
+        materials[i].color.toArray(colour, k * 3);
+        if (painted) for (let c = 0; c < 3; c++) colour[k * 3 + c] *= painted.getComponent(k, c);
+      }
       g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
       g.setAttribute('textured', new THREE.BufferAttribute(new Float32Array(n).fill(materials[i].map ? 1 : 0), 1));
       return g;
