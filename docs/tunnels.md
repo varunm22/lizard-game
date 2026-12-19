@@ -62,7 +62,10 @@ the rock mesh at `FLOORS[1]` (0.42 m, on a grid plane so it's exactly flat). The
 - `rock.ts` loads the rock and draws it faceted (non-indexed, one colour per face): `rockColour`
   (stone by facing, toon bands of the baked glow, warm sun patches, sparse moss where sun falls on an
   upward face) times `rockShade` (a fixed key light on the face normal and bands of the baked AO), so
-  lumps and blocks read even unlit. The collider is the indexed mesh, a trimesh
+  lumps and blocks read even unlit. Detail finer than the faces is added per pixel from world
+  position (`ROCK_DETAIL` in `rock.ts`): high-water lines along the walls, pitted grain, clusters of
+  cream and gold bacterial mat on roofs and upper walls, glints on the glaze; the lower floor gets
+  `floorDetail` (pahoehoe ropes, lobe seams, fallen chips) through `darkenGroundUnderRock`. The collider is the indexed mesh, a trimesh
   (`FIX_INTERNAL_EDGES`), so the lizard stands on exactly what is drawn. It also adds the sunbeams,
   slanted additive cylinders under each skylight and into the jameo.
 - Camera (`section.ts`): the follow camera eases in where the tube closes in (`EasedArm`: 0.3 m,
@@ -125,10 +128,13 @@ the water to the south is `ISLET`.
 
 ## Creatures
 
-They're `FreeRig`s (`src/render/freeRig.ts`): GLBs from `assets-src/owl.py`, `whitetip.py` and
-`sealion.py` (shared builders in `assets-src/common.py`: `MeshBuilder`, `build_free_rig`, ...) whose
-bones are unparented joints the game places part by part, as the heron does. Each has its joints in
-the armature's extras.
+The owls and sharks are `FreeRig`s (`src/render/freeRig.ts`): GLBs from `assets-src/owl.py` and
+`whitetip.py` (built with the beach creatures' helpers in `assets-src/rigged.py`: `Builder`,
+`curve_loft`, `slab`, `free_rig`, painted in vertex colours) whose bones are unparented joints the
+game places part by part, as the heron does. Each has its joints in the armature's extras, unchanged
+by the realism pass (PR #61): the owl got fine paired spots, a cinnamon-buff spotted breast, barred
+flight and tail feathers and a broad rounded spread wing; the whitetip soft countershading, spots,
+gill slits, cat-like eyes, nostril flaps and curved fins.
 
 - **Barn owls** (`owl.ts`, Galapagos barn owl), drawn at `OWL_SIZE` (0.6) of life size: the lizard has grown since the lagoon and should feel a match for one. One sits on a ledge high in the shady side of the
   `south` and `last` skylight shafts (`ROOSTS`, a block in `make_blocks`), head turning after sounds.
@@ -145,8 +151,10 @@ the armature's extras.
 - **Whitetip reef sharks** (`sharks.ts`): two pups drawn at `SHARK_SIZE` (0.7 of a 0.55 m newborn, about 0.39 m) lying on the sea pool's bed in the mouth,
   tails barely moving. A swimmer within 0.42 m wakes one: it bolts down the channel and out to sea,
   stays away 9 s, and cruises back to its spot. Harmless; startling one is a goal.
-- **Sea lions** (`sealions.ts`): a herd on the islet's north beach (a bull, cows, pups: one model
-  scaled and tinted), breathing and now and then lifting a head. Each lies along the beach's slope
+- **Sea lions** (`sealions.ts`): a herd on the islet's north beach, the beach stage's own bodies
+  (`SeaLionBody` from `sea-lions.glb`: bull, cows, pups) scaled up to real size (`COW_LENGTH`, the
+  islet is seen from afar), some lying flat or curled and some propped up, breathing and now and
+  then lifting a head. Each lies along the beach's slope
   (pitched nose to tail, rolled flank to flank) and is let down until its lowest skin is 1 cm into
   the sand (`lieDown`): level, they buried an end up to half a metre and held the other in the air.
   Out of reach (past the physics terrain), so no colliders. Scenery for the stage to come.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ridgedNoise, smoothstep, valueNoise } from '../world/noise';
+import { lavaCells, pahoe, pahoehoe } from '../world/basalt';
+import { smoothstep, valueNoise } from '../world/noise';
 import { lavaRelief, WATER_Y } from '../world/shore';
 
 /**
@@ -238,7 +239,8 @@ export function lagoonLava(x: number, z: number): number {
 function fieldHeight(x: number, z: number): number {
   const e = x - channelX(z) - channelHalf(z);
   const tumuli = 0.03 * smoothstep(0.35, 0.8, valueNoise(x / 0.9 + 3, z / 0.9 + 1, 62));
-  return SHELF_TOP + 0.08 * smoothstep(0, 3.2, e) + lavaRelief(x, z, 0.016) + tumuli * smoothstep(0.3, 1.0, e);
+  // Pahoehoe lobes and ropes over it, fading out toward the channel's edge.
+  return SHELF_TOP + 0.08 * smoothstep(0, 3.2, e) + lavaRelief(x, z, 0.016) + tumuli * smoothstep(0.3, 1.0, e) + pahoehoe(x, z, 0.014) * smoothstep(0.05, 0.35, e);
 }
 
 /** The lagoon floor and its banks west of the channel (and everywhere the channel isn't). */
@@ -322,9 +324,15 @@ const SAND_WET = new THREE.Color(0xae9e7a);
 const BED_SAND = new THREE.Color(0x9c8c68);
 const BED_MUD = new THREE.Color(0x5f523c);
 const BED_FILM = new THREE.Color(0x6b7440);
-const LAVA = new THREE.Color(0x353130);
-const LAVA_CREST = new THREE.Color(0x544c46);
-const LAVA_WET = new THREE.Color(0x222020);
+const LAVA = new THREE.Color(0x2b2b2d);
+const LAVA_CREST = new THREE.Color(0x56534f);
+const LAVA_GREY = new THREE.Color(0x47474a);
+const LAVA_RUST = new THREE.Color(0x4b3b31);
+const LAVA_SEAM = new THREE.Color(0x161515);
+const LAVA_WET = new THREE.Color(0x1d1c1c);
+const SALT = new THREE.Color(0x9a948a);
+const LICHEN = new THREE.Color(0x77775f);
+const RIPPLE_CREST = new THREE.Color(0xb3a37c);
 const tmp = new THREE.Color();
 const tmp2 = new THREE.Color();
 
@@ -336,23 +344,46 @@ export function lagoonColour(x: number, z: number, y: number, c: THREE.Color) {
   c.copy(BED_MUD).lerp(BED_SAND, Math.min(1, sandy));
   c.lerp(BED_FILM, 0.45 * smoothstep(0.08, 0.02, under) * smoothstep(-0.2, 0.5, valueNoise(x / 0.25, z / 0.25, 68)));
   c.multiplyScalar(1 - 0.35 * smoothstep(0.1, 0.3, under));
+  // Sand ripples on the bed where the current runs: faint pale crests.
+  const ripple = Math.max(0, Math.sin((x * 0.8 + z * 0.6 + 0.02 * valueNoise(x / 0.2, z / 0.2, 71)) * ((2 * Math.PI) / 0.06)));
+  c.lerp(RIPPLE_CREST, 0.25 * ripple * ripple * Math.min(1, sandy) * smoothstep(0.0, 0.02, under) * smoothstep(0.12, 0.05, under));
   // Out of the water: mud littered with mangrove leaves, or the bar's pale sand, wet at the waterline.
   const dry = smoothstep(-0.002, -0.008, under);
   if (dry > 0) {
     const wet = smoothstep(-0.012, -0.003, under);
     tmp.copy(MUD).lerp(LITTER, 0.5 * smoothstep(0.2, 0.7, valueNoise(x / 0.12, z / 0.12, 69))).lerp(MUD_WET, wet);
+    // Litter darkening the mud round the stands (the leaves themselves are laid by props.ts).
+    tmp.lerp(LITTER, 0.35 * nearStand(x, z) * (1 - wet));
     const bar = smoothstep(BAR_HALF, BAR_HALF * 0.4, barDistance(x, z));
     tmp.lerp(tmp2.copy(SAND).lerp(SAND_WET, wet), bar);
     c.lerp(tmp, dry);
   }
   const lava = lagoonLava(x, z);
   if (lava > 0) {
-    const crest = smoothstep(0.7, 0.95, ridgedNoise(x / 0.22 + 3, z / 0.22 - 8, 11));
-    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.06 + 9, z / 0.06 - 2, 33));
-    const wet = smoothstep(0.01, -0.005, y - W);
-    tmp.copy(LAVA).lerp(LAVA_CREST, crest).lerp(LAVA_WET, Math.max(wet, 0.6 * pit));
+    pahoehoe(x, z, 0);
+    const { seam, rope } = pahoe;
+    const lobe = lavaCells(x, z, 0.42, 61, 0.4);
+    // Each lobe its own shade: fresh black, weathered grey, a few rusty; ropes and domes catch the
+    // light, vesicles pit the skin, the seams are black.
+    tmp.copy(LAVA).lerp(LAVA_GREY, smoothstep(-0.2, 0.8, lobe.id) * 0.7).lerp(LAVA_RUST, smoothstep(0.5, 0.95, valueNoise(x / 0.7 - 3, z / 0.7 + 2, 57)) * 0.4);
+    tmp.lerp(LAVA_CREST, 0.5 * rope + 0.25 * smoothstep(0.5, 0.1, lobe.d));
+    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
+    tmp.lerp(LAVA_SEAM, Math.max(0.9 * seam, 0.4 * pit));
+    // Salt dried white-grey in the splash just above the water; grey-green lichen inland.
+    const above = y - W;
+    tmp.lerp(SALT, 0.45 * smoothstep(0.004, 0.012, above) * smoothstep(0.045, 0.02, above) * (0.5 + 0.5 * valueNoise(x / 0.08, z / 0.08, 74)) * (1 - seam));
+    tmp.lerp(LICHEN, 0.5 * smoothstep(0.06, 0.1, above) * smoothstep(0.35, 0.75, valueNoise(x / 0.3 + 4, z / 0.3, 75)) * (1 - seam));
+    const wet = smoothstep(0.01, -0.005, above);
+    tmp.lerp(LAVA_WET, wet);
     c.lerp(tmp, lava);
   }
+}
+
+/** How close (x, z) is to a mangrove stand (1 under its trees, 0 well away). */
+export function nearStand(x: number, z: number): number {
+  let n = 0;
+  for (const s of STANDS) n = Math.max(n, smoothstep(s.r + 0.6, s.r * 0.6, Math.hypot(x - s.x, z - s.z)));
+  return n;
 }
 
 /** Whether (x, z) is in the channel's water (between its banks). */

@@ -592,7 +592,10 @@ def slab(rng, top):
 
 
 def ulva(rng):
-    """Sea lettuce: a few ruffled translucent-green sheets rising from one holdfast, ~3 cm."""
+    """Sea lettuce (Ulva): a few thin, bright green sheets rising from one holdfast, ~3 cm, broad and
+    rounded, their edges ruffled into many small waves, paler and more translucent toward the tips.
+    Draws the shared generator exactly as before (three numbers a sheet); the ruffles come from the
+    sheet's own numbers."""
     mb = MeshBuilder()
     for i in range(5):
         a = 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / 5
@@ -600,17 +603,28 @@ def ulva(rng):
         side = Vector((-d.y, d.x, 0))
         h = rng.uniform(0.018, 0.03)
         w = rng.uniform(0.01, 0.016)
-        steps = 5
-        rows = []
+        phase = (h * 7919 + w * 104729) % (2 * math.pi)
+        steps, cols = 7, 4
+        grid = []
         for s in range(steps + 1):
             t = s / steps
-            centre = d * (0.012 * t + 0.002) + Vector((0, 0, h * math.sin(t * math.pi * 0.5)))
-            half = w * 0.5 * math.sin(math.pi * (0.15 + 0.85 * t)) if s < steps else 0.0015
-            ruffle = Vector((0, 0, 0.003 * math.sin(t * 9 + i)))
-            col = mix(C['ulva'], C['ulva_tip'], t)
-            rows.append((mb.vert(centre - side * half + ruffle, col), mb.vert(centre + side * half - ruffle, col)))
-        for (a0, a1), (b0, b1) in zip(rows, rows[1:]):
-            mb.face(a0, a1, b1, b0)
+            # Up from the holdfast, leaning out and curling over a little at the top.
+            centre = d * (0.003 + 0.013 * t ** 1.3) + Vector((0, 0, h * math.sin(t * math.pi * 0.5)))
+            # A broad, rounded sheet: narrow at the holdfast, widest above the middle, a blunt top.
+            half = w * 0.6 * max(0.0, 1 - ((t - 0.6) / 0.72) ** 2) ** 0.5 + 0.0008
+            row = []
+            for c in range(cols + 1):
+                v = c / cols * 2 - 1
+                # The ruffle grows toward the edges: small waves along the margin, out of the sheet.
+                ruffle = 0.003 * abs(v) ** 1.5 * math.sin(t * 7.5 + v * 2 + phase) * (0.4 + 0.6 * t)
+                cup = 0.002 * (1 - v * v) * t
+                co = centre + side * (half * v) + d * (ruffle + cup) + Vector((0, 0, 0.001 * math.sin(v * 3 + phase) * t))
+                col = mix(C['ulva'], C['ulva_tip'], t * 0.8 + 0.2 * abs(v))
+                row.append(mb.vert(co, col))
+            grid.append(row)
+        for r0, r1 in zip(grid, grid[1:]):
+            for c in range(cols):
+                mb.face(r0[c], r0[c + 1], r1[c + 1], r1[c])
     return mb
 
 

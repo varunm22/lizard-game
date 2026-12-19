@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ridgedNoise, rng, smoothstep, valueNoise } from '../world/noise';
+import { rng, smoothstep, valueNoise } from '../world/noise';
+import { lavaCells, pahoe, pahoehoe } from '../world/basalt';
 import { lavaRelief, SEA_DEPTH, WATER_Y } from '../world/shore';
 
 /**
@@ -250,7 +251,7 @@ export function duneRidges(x: number, z: number, shape?: { hump: number; lee: nu
 function lavaHeight(x: number, z: number): number {
   const rise = 0.035 + 0.12 * smoothstep(4.8, -6.6, x);
   const swell = valueNoise(x / 1.6 + 3, z / 1.6 - 8, 41) * 0.03;
-  return rise + swell + 0.06 + lavaRelief(x, z, 0.035) + valueNoise(x / 0.5 + 9, z / 0.5, 54) * 0.015;
+  return rise + swell + 0.06 + lavaRelief(x, z, 0.02) + valueNoise(x / 0.5 + 9, z / 0.5, 54) * 0.015 + pahoehoe(x, z, 0.022);
 }
 
 /** Height of land before the coast is carved: lava where it stands above the sand, sand elsewhere. */
@@ -306,9 +307,15 @@ const GRIT = new THREE.Color(0x9a8e7b);
 const SPOIL_SAND = new THREE.Color(0xcbb184);
 const BURROW_DARK = new THREE.Color(0x4e3f30);
 const WET_SAND = new THREE.Color(0xbba881);
-/** Black lava, lighter on its weathered crests and darkest wet (as on the island). */
-const LAVA = new THREE.Color(0x353130);
-const LAVA_CREST = new THREE.Color(0x544c46);
+/**
+ * Fernandina's young pahoehoe: near-black with a faint sheen where the skin is fresh, grey where it
+ * has weathered and vesicular, rusty brown here and there, the seams between lobes darkest.
+ */
+const LAVA = new THREE.Color(0x2e2d2f);
+const LAVA_CREST = new THREE.Color(0x58565a);
+const LAVA_GREY = new THREE.Color(0x4a4846);
+const LAVA_RUST = new THREE.Color(0x4a3a31);
+const LAVA_SEAM = new THREE.Color(0x151415);
 const LAVA_WET = new THREE.Color(0x222020);
 const tmp = new THREE.Color();
 const shape = { hump: 0, lee: 0 };
@@ -330,10 +337,16 @@ export function duneColour(x: number, z: number, y: number, c: THREE.Color) {
   c.lerp(WET_SAND, wet * cove(z));
   const lava = duneLava(x, z);
   if (lava > 0) {
-    const crest = smoothstep(0.7, 0.95, ridgedNoise(x / 0.22 + 3, z / 0.22 - 8, 11));
-    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.06 + 9, z / 0.06 - 2, 33));
-    tmp.copy(LAVA).lerp(LAVA_CREST, crest).lerp(LAVA_WET, Math.max(wet, 0.6 * pit));
-    c.lerp(tmp, lava);
+    pahoehoe(x, z, 0);
+    const { seam, rope } = pahoe;
+    const lobe = lavaCells(x, z, 0.42, 61, 0.4);
+    // Each lobe its own shade: some fresh and black, some weathered grey, a few rusty.
+    tmp.copy(LAVA).lerp(LAVA_GREY, smoothstep(-0.2, 0.8, lobe.id) * 0.7).lerp(LAVA_RUST, smoothstep(0.4, 0.9, valueNoise(x / 0.7 - 3, z / 0.7 + 2, 57)) * 0.6);
+    // The ropes' crests and the lobes' domed tops catch the light; vesicles pit the skin.
+    tmp.lerp(LAVA_CREST, 0.55 * rope + 0.25 * smoothstep(0.5, 0.1, lobe.d));
+    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
+    tmp.lerp(LAVA_SEAM, Math.max(0.9 * seam, 0.4 * pit)).lerp(LAVA_WET, wet);
+    c.lerp(tmp, smoothstep(0.25, 0.6, lava));
   }
 }
 

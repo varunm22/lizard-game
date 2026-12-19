@@ -5,7 +5,7 @@ import { toonify } from './toon';
 
 /**
  * A creature from one of the generators whose bones are unparented joints the game places itself
- * (assets-src/owl.py, whitetip.py, sealion.py): its scene and the joints written on its armature
+ * (assets-src/owl.py, whitetip.py): its scene and the joints written on its armature
  * (creature space: Y up, +Z forward), plus anything else the generator wrote there.
  */
 export interface FreeRigKit {

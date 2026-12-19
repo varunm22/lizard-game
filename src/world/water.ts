@@ -47,7 +47,7 @@ const SEA_LOOK = { shallow: '0.42, 0.86, 0.82', deep: '0.16, 0.5, 0.66', alpha: 
 const LOOK = TUNNELS
   ? { shallow: '0.3, 0.42, 0.4', deep: '0.08, 0.16, 0.18', alpha: '0.25, 0.8', wash: 0.2 }
   : LAGOON
-    ? { shallow: '0.46, 0.72, 0.58', deep: '0.14, 0.38, 0.36', alpha: '0.3, 0.86', wash: 0.4 }
+    ? { shallow: '0.44, 0.74, 0.64', deep: '0.12, 0.36, 0.38', alpha: '0.2, 0.8', wash: 0.4 }
     : SEA_LOOK;
 /** Where the water is the sea's rather than LOOK's: in the tunnels, the cove and the tube's flooded mouth (GLSL, of p). */
 const OPEN_SEA = TUNNELS ? 'smoothstep(3.3, 4.1, p.y) * smoothstep(2.6, 3.2, p.x)' : '0.0';
@@ -60,6 +60,16 @@ float seaDepth(vec2 p) {
   vec2 uv = (p - vec2(${DEPTH_MAP.x0.toFixed(2)}, ${DEPTH_MAP.z0.toFixed(2)})) / vec2(${(DEPTH_MAP.x1 - DEPTH_MAP.x0).toFixed(2)}, ${(DEPTH_MAP.z1 - DEPTH_MAP.z0).toFixed(2)});
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return ${SEA_DEPTH.toFixed(2)};
   return texture2D(uDepth, uv).r * ${SEA_DEPTH.toFixed(2)};
+}
+`;
+
+/** Smooth value noise (0 to 1) for the chop's glitter. */
+const NOISE_GLSL = /* glsl */ `
+float waterHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float waterNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(waterHash(i), waterHash(i + vec2(1.0, 0.0)), f.x), mix(waterHash(i + vec2(0.0, 1.0)), waterHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 `;
 
@@ -159,7 +169,7 @@ export class Water {
           '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);',
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\nvarying vec2 vWaterXZ;`)
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${NOISE_GLSL}\nvarying vec2 vWaterXZ;`)
         .replace(
           '#include <color_fragment>',
           /* glsl */ `#include <color_fragment>
@@ -184,10 +194,17 @@ export class Water {
           vec2 rings = rippleHeight(vWaterXZ);
           float h = swell + rings.x;
           vec2 slope = (vec2(swellHeight(dx) + rippleHeight(dx).x, swellHeight(dz) + rippleHeight(dz).x) - h) / E;
-          // Foam on ripple crests, and a faint glint along the swells' tops.
+          // Foam on ripple crests; the swells' tops a shade lighter, their troughs a shade deeper.
           float foam = smoothstep(0.42, 0.52, rings.y);
-          float glint = smoothstep(0.0029, 0.0031, swell);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.98, 1.0), max(0.5 * foam, 0.2 * glint));
+          diffuseColor.rgb *= 0.94 + 0.12 * smoothstep(-0.003, 0.003, swell);
+          // Sun glitter: the tiny wind chop on the swells catching the sun in short, drifting flecks,
+          // only where each fleck is still bigger than a pixel (it would shimmer further off).
+          vec2 q = vWaterXZ * vec2(120.0, 75.0);
+          float chop = waterNoise(q + vec2(uTime * 1.3, uTime * 0.7)) * waterNoise(q * 0.61 - vec2(uTime * 0.9, uTime * 1.6));
+          float fine = 1.0 - smoothstep(0.35, 1.2, length(fwidth(q)));
+          float glitter = smoothstep(0.7, 0.78, chop) * fine * smoothstep(-0.002, 0.002, swell);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.98, 1.0), max(0.5 * foam, 0.6 * glitter));
+          diffuseColor.a = max(diffuseColor.a, 0.9 * glitter);
           diffuseColor.a = mix(diffuseColor.a, 0.7, foam);`,
         )
         .replace(

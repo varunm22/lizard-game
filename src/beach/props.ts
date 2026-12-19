@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { toonGradient } from '../render/toon';
-import { rng } from '../world/noise';
+import { rng, valueNoise } from '../world/noise';
 import { WATER_Y } from '../world/shore';
 import { ANIMAL_GROUP, terrainHeight } from '../world/terrain';
 import { covers, hull, type Obstacle } from '../world/obstacles';
@@ -143,6 +143,23 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
   }, () => size(0.04, 0.12));
   // Tide pools stay open.
   for (const p of TIDE_POOLS) KEEP.push({ x: p.x, z: p.z, r: p.r + 0.05 });
+  // More of the rounded, weathered boulders Española's shores are piled with, heaped along the
+  // waterline of the west shore and the point (their own random numbers, so nothing else moves).
+  {
+    const rb = rng(SEED + 11);
+    const rr = (a: number, b: number) => a + (b - a) * rb();
+    for (let i = 0, placed = 0; i < 600 && placed < 14; i++) {
+      const west = rb() < 0.5;
+      const z = west ? rr(-4.4, 0.2) : rr(-4.4, -0.6);
+      const x = west ? westX(z) - rr(-0.02, 0.35) : pointX(z) + rr(-0.02, 0.35);
+      const r = 0.035 + 0.09 * rb() ** 1.6;
+      const yaw = rr(0, 2 * Math.PI);
+      const flat = rr(0.55, 0.95);
+      if (!inside(x, z, r) || !free(x, z, r * 0.8)) continue;
+      rock(rockVariants[Math.floor(rb() * rockVariants.length)], x, z, r, yaw, flat);
+      placed++;
+    }
+  }
 
   // Driftwood thrown up at the top of the beach, bleached silver.
   for (let i = 0, placed = 0; i < 2000 && placed < 4; i++) {
@@ -238,6 +255,52 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
     scene.add(mesh);
   });
 
+  // Cobbles: rounded lava stones rolled smooth by the waves, in drifts where the sand meets the lava
+  // (drawn only; the biggest are under 2 cm).
+  const rc = rng(SEED + 13);
+  const pebble = new THREE.IcosahedronGeometry(1, 1);
+  {
+    const pos = pebble.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      const d = 0.85 + 0.15 * valueNoise(pos.getX(k) * 2 + 7, pos.getZ(k) * 2 + pos.getY(k) * 3, 95);
+      pos.setXYZ(k, pos.getX(k) * d, pos.getY(k) * d, pos.getZ(k) * d);
+    }
+    pebble.computeVertexNormals();
+  }
+  const cobbles: THREE.Matrix4[] = [];
+  const cobbleColours: THREE.Color[] = [];
+  for (let i = 0; i < 40000 && cobbles.length < 700; i++) {
+    const x = -EDGE + rc() * 2 * EDGE;
+    const z = -EDGE + rc() * 2 * EDGE;
+    const lava = beachLava(x, z);
+    // Thickest on the sand just off the rock, thinning out onto the beach and across the rock.
+    const near = Math.max(...[0.12, 0.3].flatMap((d) => [beachLava(x + d, z), beachLava(x - d, z), beachLava(x, z + d), beachLava(x, z - d)]).map((l, k) => l * (k < 4 ? 1 : 0.5)));
+    const edge = lava > 0.5 ? 0.3 * (1 - lava) : near * (1 - lava);
+    if (rc() > edge * (0.6 + 0.4 * valueNoise(x / 0.4, z / 0.4, 96)) || !free(x, z, 0.012)) continue;
+    const y = terrainHeight(x, z);
+    if (y < WATER_Y - 0.03) continue;
+    const size = 0.004 + 0.014 * rc() ** 2.5;
+    cobbles.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y + 0.2 * size, z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler((rc() - 0.5) * 0.5, rc() * 6.3, (rc() - 0.5) * 0.5)),
+        new THREE.Vector3(size * (0.9 + 0.4 * rc()), size * (0.45 + 0.25 * rc()), size * (0.8 + 0.3 * rc())),
+      ),
+    );
+    cobbleColours.push(new THREE.Color(0x3a3938).lerp(new THREE.Color(0x6e6a65), rc() * 0.8));
+  }
+  {
+    const mesh = new THREE.InstancedMesh(pebble, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() }), cobbles.length);
+    cobbles.forEach((m, k) => {
+      mesh.setMatrixAt(k, m);
+      mesh.setColorAt(k, cobbleColours[k]);
+    });
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = true;
+    mesh.name = 'cobbles';
+    scene.add(mesh);
+  }
+
   // Shell and coral grit over the sand, thickest along the strand line.
   const grit: THREE.Matrix4[][] = [[], [], [], []];
   const g = rng(SEED + 5);
@@ -302,7 +365,9 @@ export function beachPlants(open: (x: number, z: number) => boolean): PlantPlace
 
 /**
  * Where the beach's algae grow: the island's sea lettuce and red turf, on the lava where it runs
- * into the water (the west shore, the point and the reef the lizard comes in on).
+ * into the water (the west shore, the point, round the tide pools and the reef the lizard comes in
+ * on). Most in the splash zone just above the water, the way marine iguanas graze the exposed
+ * intertidal rock at low tide, so the lizard can eat standing dry rather than chilling in the water.
  */
 export function beachAlgaeSites(): { first: AlgaePlacement[]; spare: AlgaePlacement[] } {
   const rand = rng(SEED + 13);
@@ -313,24 +378,30 @@ export function beachAlgaeSites(): { first: AlgaePlacement[]; spare: AlgaePlacem
   const onLava = (x: number, z: number) => {
     const y = terrainHeight(x, z);
     const depth = WATER_Y - y;
-    if (depth < 0.003 || depth > 0.08 || beachLava(x, z) < 0.3) return;
+    if (depth < -0.016 || depth > 0.06 || beachLava(x, z) < 0.3) return;
     const position = new THREE.Vector3(x, y - 0.001, z);
-    if (taken.some((p) => p.distanceToSquared(position) < 0.045 * 0.045)) return;
+    if (taken.some((p) => p.distanceToSquared(position) < 0.04 * 0.04)) return;
     taken.push(position);
     const n = new THREE.Vector3(terrainHeight(x - e, z) - terrainHeight(x + e, z), 2 * e, terrainHeight(x, z - e) - terrainHeight(x, z + e)).normalize();
     (rand() < 0.55 ? first : spare).push(algaeSite((r) => (r < 0.55 ? 'red' : 'green'), position, n, rand));
   };
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 2000; i++) {
     const z = range(-4.8, 1.5);
-    onLava(westX(z) + range(-0.25, 0.05), z);
+    onLava(westX(z) + range(-0.3, 0.12), z);
   }
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 2000; i++) {
     const z = range(-4.8, 0);
-    onLava(pointX(z) + range(-0.05, 0.25), z);
+    onLava(pointX(z) + range(-0.12, 0.3), z);
   }
-  for (let i = 0; i < 200; i++) {
+  for (const pool of TIDE_POOLS)
+    for (let i = 0; i < 150; i++) {
+      const a = rand() * 2 * Math.PI;
+      const d = pool.r * range(0.4, 1.15);
+      onLava(pool.x + Math.cos(a) * d, pool.z + Math.sin(a) * d);
+    }
+  for (let i = 0; i < 400; i++) {
     const a = rand() * 2 * Math.PI;
-    const d = START.r + range(-0.08, 0.12);
+    const d = START.r + range(-0.12, 0.14);
     onLava(START.x + Math.cos(a) * d, START.z + Math.sin(a) * d);
   }
   return { first, spare };
