@@ -656,7 +656,7 @@ export interface BeachTestHooks
   placeBull(x: number, z: number, yaw: number, state?: 'patrol' | 'charge'): void;
   /** The rival males (state, rock, where, displays answered), who holds each rock, the match, the females and the counts. */
   rivals(): {
-    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean }[];
+    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean }[];
     owner: (number | 'player' | null)[];
     match: { rival: number; push: number; t: number } | null;
     females: { state: string; x: number; z: number }[];
@@ -671,8 +671,6 @@ export interface BeachTestHooks
     /** The player's display under way (s in), or -1. */
     playerDisplay: number;
   };
-  /** Display, as pressing B does. */
-  display(): void;
   /** Send rival `i` off to sulk now (its rock vacant), bring it back to challenge now, or have the bull charge it off (`routed`). */
   rivalTo(i: number, state: 'retreat' | 'return' | 'routed'): void;
   /** Stand rival `i` at (x, z), facing `yaw`. */
