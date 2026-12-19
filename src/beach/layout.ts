@@ -113,6 +113,14 @@ const REEFS = [
   { x: 0.9, z: -3.6, r: 0.25, top: W - 0.11 },
 ] as const;
 
+/** How far a reef's talus flanks run out past its top before reaching the sea floor (m). */
+const REEF_SKIRT = 0.5;
+
+/** Distance from a reef's middle, its outline wandering so the talus spreads unevenly (m). */
+function reefDistance(x: number, z: number, r: { x: number; z: number }): number {
+  return Math.hypot(x - r.x, z - r.z) + 0.22 * (valueNoise(x / 0.3 + 3, z / 0.3 - 8, 73) - 0.5);
+}
+
 /** How far below the surface the open sea floor lies (m). */
 const SEA_FLOOR = 0.34;
 
@@ -123,7 +131,7 @@ export function beachLava(x: number, z: number): number {
   const point = smoothstep(-0.03, 0.05, x - pointX(z) + ragged) * smoothstep(POINT_TIP - 0.05, POINT_TIP + 0.15, z + ragged * 0.5);
   const field = smoothstep(-0.05, 0.08, z - fieldZ(x) + ragged);
   let lava = Math.max(west, point, field);
-  for (const r of REEFS) lava = Math.max(lava, smoothstep(0.03, -0.04, Math.hypot(x - r.x, z - r.z) - r.r + ragged));
+  for (const r of REEFS) lava = Math.max(lava, smoothstep(0.03, -0.04, reefDistance(x, z, r) - r.r - REEF_SKIRT));
   return lava;
 }
 
@@ -197,7 +205,12 @@ export function beachHeight(x: number, z: number): number {
     }
     for (const r of REEFS) {
       const d = Math.hypot(x - r.x, z - r.z);
-      if (d < r.r + 0.1) top = Math.max(top, r.top + lavaRelief(x, z, 0.006) + 0.6 * lavaBlocks(x, z) - 0.06 * smoothstep(r.r - 0.08, r.r + 0.1, d));
+      // A reef is a heap of lava, not a column: its flanks fall away in a rough, blocky talus to the sea floor.
+      if (d < r.r + REEF_SKIRT + 0.15) {
+        const t = smoothstep(r.r - 0.08, r.r + REEF_SKIRT - 0.06, Math.max(d, reefDistance(x, z, r)));
+        const drop = (r.top - (W - SEA_FLOOR)) * Math.pow(t, 0.75);
+        top = Math.max(top, r.top - drop + lavaRelief(x, z, 0.006 + 0.03 * t) + 0.6 * lavaBlocks(x, z) * (1 - 0.4 * t) - 0.06 * smoothstep(r.r - 0.08, r.r + 0.1, d) * (1 - t));
+      }
     }
     h = h + (Math.max(h, top) - h) * lava;
   }

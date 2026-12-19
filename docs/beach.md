@@ -9,7 +9,7 @@ Won, the end screen sends it on (C) to the dunes, where its young hatch.
 ## Layout (`src/beach/layout.ts`)
 
 A 12 m square, sea to the north (-z). North to south: open sea and a lava reef just awash where the
-lizard starts (`START`); the white coral-sand beach (`shoreZ`), its waterline patrolled by the bull
+lizard starts (`START`), a heap whose blocky talus runs out `REEF_SKIRT` (50 cm) to the sea floor; the white coral-sand beach (`shoreZ`), its waterline patrolled by the bull
 (`BULL_BEAT`, `onBullStretch`), cows and pups lying above it (`COWS`, `PUPS`); the low lava field
 (`fieldZ`) with the three display rocks (`DISPLAY_ROCKS`, tops 5 cm up, low enough to climb straight
 onto), the rivals' sulking spots and the females at its back. West a rocky lava shore (`westX`),
