@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type RAPIER from '@dimforge/rapier3d';
+import RAPIER from '@dimforge/rapier3d';
 import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { PlayerController } from '../player/controller';
@@ -7,10 +7,14 @@ import { MOVEMENT as M } from '../player/movement';
 import { MovementStateMachine, movementFacts } from '../player/state';
 import type { LizardModel } from '../player/lizardModel';
 import { LizardVisual } from '../player/visual';
-import { CACTUS_GROUP, IGNORE_BODIES, IGUANA_GROUP, PLANT_STEM_GROUP, terrainHeight } from '../world/terrain';
+import { CACTUS_GROUP, IGNORE_BODIES, IGNORE_STEMS_AND_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, terrainHeight } from '../world/terrain';
 import { DISPLAY_ROCKS, FEMALE_SPOTS, SULK_SPOTS } from './layout';
 import { Bout, BOUT_PROFILES, type BoutHit, type BoutPhase, type BoutProfile, startWind } from './bout';
 
+/** How high above its feet a bout lifts either of the pair onto rising ground (m). */
+const MATCH_LIFT = 0.1;
+/** What a bout stands them on: ground and rock, not plants, iguanas, animals or the lizard. */
+const MATCH_GROUND = IGNORE_STEMS_AND_IGUANAS & ~PLAYER_GROUP;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** A display: the head bobbing, three times over this long (s). */
@@ -318,7 +322,7 @@ export class Rivals {
     rivalModels: LizardModel[],
     femaleModels: LizardModel[],
     scene: THREE.Scene,
-    world: RAPIER.World,
+    private world: RAPIER.World,
     private suitor: Suitor,
   ) {
     RIVALS.forEach((r, i) => {
@@ -494,6 +498,7 @@ export class Rivals {
     this.answering = null;
     this.bump = null;
     this.oldBeaten = false;
+    this.sinceLost = Infinity;
   }
 
   /** The lizard went down: any match is off. */
@@ -710,10 +715,16 @@ export class Rivals {
     let side = 0;
     if (m.side && (m.side.t += dt) < SIDESTEP_TIME) side = m.side.dir * SIDESTEP * Math.sin((Math.PI * m.side.t) / SIDESTEP_TIME);
     const lunge = b.phase === 'lunge' ? LUNGE_REACH * Math.sin((Math.PI * Math.min(b.t, 0.4)) / 0.4) : 0;
+    // Carried uphill, each is lifted onto whatever ground or rock rises under it, never into it.
     const pf = p.feetAt(1, this.feet);
-    p.carry(cx + m.ax * mine - m.az * side - pf.x, 0, cz + m.az * mine + m.ax * side - pf.z, 0);
-    const nf = m.rival.npc.body.feetAt(1, m.rival.npc.feet);
-    m.rival.npc.body.carry(cx - m.ax * (his - lunge) - nf.x, 0, cz - m.az * (his - lunge) - nf.z, 0);
+    const px = cx + m.ax * mine - m.az * side;
+    const pz = cz + m.az * mine + m.ax * side;
+    p.carry(px - pf.x, this.liftOnto(px, pz, pf.y, p.body), pz - pf.z, 0);
+    const npc = m.rival.npc.body;
+    const nf = npc.feetAt(1, m.rival.npc.feet);
+    const nx = cx - m.ax * (his - lunge);
+    const nz = cz - m.az * (his - lunge);
+    npc.carry(nx - nf.x, this.liftOnto(nx, nz, nf.y, npc.body), nz - nf.z, 0);
     // Nothing holds it there: stop pushing on (backing off), or turn away, and it has given in.
     const turned = Math.abs(wrapAngle(Math.atan2(-m.ax, -m.az) - p.yaw)) > YIELD_TURN;
     const given = this.sinceForward > YIELD_TIME || turned;
@@ -721,6 +732,16 @@ export class Rivals {
     else if (m.bout.won) this.endMatch(true);
     else if (m.bout.lost) this.endMatch(false);
     else if (given) this.endMatch(false, false, true);
+  }
+
+  /**
+   * How far to raise feet at height y to stand on the ground or rock at (x, z): a bout carries the
+   * pair straight across the ground, so going uphill (onto his rock, up the rubble) would bury them.
+   */
+  private liftOnto(x: number, z: number, y: number, self: RAPIER.RigidBody): number {
+    const from = y + MATCH_LIFT;
+    const hit = this.world.castRay(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), MATCH_LIFT + 0.05, true, undefined, MATCH_GROUND, undefined, self);
+    return hit ? Math.max(0, MATCH_LIFT - hit.timeOfImpact) : 0;
   }
 
   /** The shove over: won, lost (pushed back), called off (the lizard down), or given in (it backed off). */
