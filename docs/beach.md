@@ -53,9 +53,12 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   `LizardModel.rear`, the chest lifted on straightened forelegs; then turned side-on while he
   displays). Standing still and facing him (`FACE`), the lizard bobs back on its own
   (`Rivals.playerDisplayT`, mirroring his level) from `ANSWER_AFTER` into his display; held still to
-  the end it's an exchange, any movement first a flinch (event `'flinched'`, nothing counted). After
-  `backDown` exchanges (2 young, 4 seasoned, never the old male) he slinks off flat (`Npc.flat`, head
-  low) to sulk for `SULK` s, then comes back. Walking on into him, facing him, within `CONTACT` starts
+  the end it's an exchange, any movement first a flinch (event `'flinched'`, nothing counted). An
+  exchange escalates his display and counts for the goal (`displaysAnswered`) but never makes him back
+  down: every male takes a bout (the user's ask 2026-12-20). Beaten, he slinks off flat (`Npc.flat`, head
+  low) to sulk for `SULK` s, then comes back. The males are drawn at `scale` (young 1, seasoned 1.3, old
+  1.75: the user asked for the bigger ones disproportionately big); their bodies stay the lizard's
+  size, and head to head they stand `contactWith(scale)` apart. Walking on into him, facing him, within `contactWith` starts
   a head-butting bout (`bout.ts`, the user's asks 2026-12-19: a fight that takes practice, "video gamey"
   over realism, with big slow tells): head to head, both moved by `carry` (the lizard's forward step goes
   into the bout instead; A and D are sidesteps, not turns). He eases off a varying while, then gives one
@@ -120,6 +123,9 @@ Hook `birdTrips()`.
   spread) for `DISPLAY_TIME` s, then dries its wings again (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
   (a test samples them); and a bird only swims where there's water under it (`Birds.place` casts
   down past animals and plants): where rock comes up under a swimmer it stands on it, wading in or out.
+
+The display rocks glow (`rockGlow.ts`, the dunes' column and ring): faint amber while a male holds one, a teal
+pulse once it stands vacant, and bright gold for the rest of the run once claimed (`Rivals.won`).
 
 Creatures are posed only within a few metres of the camera; the rivals and females go to
 `lowDetail` past 1.5 m. None of that touches the simulation.

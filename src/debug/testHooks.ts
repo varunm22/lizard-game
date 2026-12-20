@@ -662,7 +662,9 @@ export interface BeachTestHooks
     match: { rival: number; push: number; best: number; phase: 'ease' | 'gather' | 'surge' | 'crouch' | 'lunge'; t: number; wind: number; his: number; hits: { counter: number; butt: number; clash: number; dodge: number; slam: number } } | null;
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
-    outDisplayed: number;
+    /** Displays answered (warm), and each rock claimed at some point this run. */
+    displaysAnswered: number;
+    won: boolean[];
     shoveWins: number;
     /** The old male beaten head to head (he has quit the lek). */
     oldBeaten: boolean;

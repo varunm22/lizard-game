@@ -75,7 +75,7 @@ export class BeachRun {
       { id: 'pup', label: 'Get nudged by a sea lion pup', met: () => sealions.nudges > 0 },
       { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
       { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
-      { id: 'display', label: 'Out-display a rival male', met: () => rivals.outDisplayed > 0 },
+      { id: 'display', label: "Bob back at a rival's display", met: () => rivals.displaysAnswered > 0 },
       { id: 'shove', label: 'Win a head-butting bout', met: () => rivals.shoveWins > 0 },
       { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },
     ];
@@ -124,7 +124,7 @@ export class BeachRun {
     if (!this.ashore) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.4, r: 0.3 });
     if (this.rivals.chasing) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.6, r: 0.5 });
     // The young male's rock to practise on first, then the old male's.
-    const best = DISPLAY_ROCKS[this.rivals.shoveWins === 0 && this.rivals.outDisplayed === 0 ? 0 : OLD_ROCK];
+    const best = DISPLAY_ROCKS[this.rivals.shoveWins === 0 ? 0 : OLD_ROCK];
     return Object.assign(out, { x: best.x, z: best.z, r: best.r });
   }
 

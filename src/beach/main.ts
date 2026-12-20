@@ -46,12 +46,13 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { CONTACT, displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
+import { displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
 import { LOSE } from './bout';
 import { BULL_STRETCH, shoreZ } from './layout';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
+import { RockGlow, type RockGlowState } from './rockGlow';
 
 const TEXT: HudText = {
   intro:
@@ -178,6 +179,8 @@ export async function beach() {
   sealions.intruders = () => rivals.intruders();
   sealions.onCharge = (i) => rivals.rout(i);
   const climate = new ClimateSense(player, cover, () => [...rivals.rivals.map((r) => r.npc), ...rivals.females.map((f) => f.npc)].map((n) => n.body.position), waterDepth, beachLava);
+  const rockGlow = new RockGlow(scene);
+  const glowStates: RockGlowState[] = rivals.owner.map(() => 'held');
   const markers = new Markers(scene, { start: START, finish: { x: 1e3, z: 1e3, r: 0 }, safe: [] });
 
   const fade = new OccluderFade(world, obstacles);
@@ -233,7 +236,7 @@ export async function beach() {
   };
   rivals.onEvent = (what, rock) => {
     const say: Record<string, [string, string]> = {
-      outDisplayed: ['He backs down', 'Out-displayed, he goes off to sulk.'],
+      answered: ['', ''],
       won: ['He gives way!', 'He goes off to sulk. His rock is free.'],
       oldBeaten: ['The old male gives up!', "He quits the lek. His rock, the one the females watch, is free."],
       lost: ['Driven back', 'Rears up: Shift. Crouches: A/D.'],
@@ -357,16 +360,18 @@ export async function beach() {
     canEat = !wounds.down && !!feeding.inReach();
     eatPrompt(canEat);
     markers.update(frameDt, camera.position);
+    for (const [i, o] of rivals.owner.entries()) glowStates[i] = rivals.won[i] ? 'claimed' : o === null ? 'free' : 'held';
+    rockGlow.update(frameDt, glowStates);
     const m = rivals.match;
     const b = m?.bout;
     if (m && b) {
       // The old male's bar runs from where the bout began to the bull's sand at his x (a hand onto it).
       const nf = m.rival.npc.feet;
       const toSand = m.rival.chaser;
-      const goal = toSand ? Math.max(0.1, m.mz - CONTACT / 2 - (shoreZ(nf.x) + BULL_STRETCH - 0.1)) : b.profile.win;
+      const goal = toSand ? Math.max(0.1, m.startZ - (shoreZ(nf.x) + BULL_STRETCH - 0.1)) : b.profile.win;
       const lose = b.best - LOSE;
       camera.updateMatrixWorld();
-      cueAt.set(nf.x, nf.y + 0.06, nf.z).project(camera);
+      cueAt.set(nf.x, nf.y + 0.06 * m.rival.scale, nf.z).project(camera);
       const on = cueAt.z < 1 && Math.abs(cueAt.x) < 1.1 && Math.abs(cueAt.y) < 1.1;
       beachHud.shove({
         name: RIVALS[m.rival.rock].name,

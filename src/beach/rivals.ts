@@ -58,6 +58,9 @@ const ANSWER_AFTER = 0.6;
 export const FACE = 0.7;
 /** Within this (m, centre to centre) the two are head to head: walked into him, facing him, the shoving starts. */
 export const CONTACT = 2 * (M.bodyHalfLength + M.bodyRadius) + 0.015;
+/** How far a lizard drawn at `scale` reaches from its feet to its snout (m), and the centre-to-centre gap head to head with the player's lizard. */
+const reach = (scale: number) => (M.bodyHalfLength + M.bodyRadius) * scale + 0.0075;
+export const contactWith = (scale: number) => reach(1) + reach(scale);
 /** In a shove, not pushing on for this long (s), or turned this far off him (radians), is backing off: it gives in. */
 const YIELD_TIME = 0.3;
 const YIELD_TURN = 1.2;
@@ -87,9 +90,9 @@ export const COURTSHIP = 2;
  * countering his surges, warm and fed (`bout.ts`), or the bull can see him off.
  */
 export const RIVALS = [
-  { backDown: 2, bout: BOUT_PROFILES.young, tint: [1, 0.97, 0.95], name: 'young' },
-  { backDown: Infinity, bout: BOUT_PROFILES.old, tint: [0.88, 0.84, 0.84], name: 'old' },
-  { backDown: 4, bout: BOUT_PROFILES.seasoned, tint: [0.96, 0.92, 0.9], name: 'seasoned' },
+  { scale: 1, bout: BOUT_PROFILES.young, tint: [1, 0.97, 0.95], name: 'young' },
+  { scale: 1.75, bout: BOUT_PROFILES.old, tint: [0.88, 0.84, 0.84], name: 'old' },
+  { scale: 1.3, bout: BOUT_PROFILES.seasoned, tint: [0.96, 0.92, 0.9], name: 'seasoned' },
 ] as const;
 /** The old male's rock, the lek's best: in the middle, nearest the females, the only one they come to. */
 export const OLD_ROCK = 1;
@@ -201,7 +204,8 @@ export type FemaleState = 'bask' | 'come' | 'watch' | 'chosen';
 export interface Rival {
   npc: Npc;
   rock: number;
-  backDown: number;
+  /** How big he's drawn, against the lizard (the user's ask 2026-12-19: the bigger males disproportionately so); his body stays the lizard's size. */
+  scale: number;
   bout: BoutProfile;
   state: RivalState;
   /** Displays answered this time round. */
@@ -229,6 +233,8 @@ export interface Match {
   /** Where the pair's middle started. */
   mx: number;
   mz: number;
+  /** Where his feet were (z) as it began: the old male's bar runs from there to the bull's sand. */
+  startZ: number;
   /** A sidestep under way: how far through (s) and to which side (1 or -1). */
   side?: { t: number; dir: number };
 }
@@ -274,7 +280,10 @@ export class Rivals {
   readonly owner: (number | 'player' | null)[];
   match: Match | null = null;
   /** Counts for the goals. */
-  outDisplayed = 0;
+  /** Displays the lizard has answered, warm (a goal). */
+  displaysAnswered = 0;
+  /** Each rock claimed at some point this run (its glow stays lit once it has been). */
+  readonly won: boolean[] = DISPLAY_ROCKS.map(() => false);
   shoveWins = 0;
   shoveLosses = 0;
   claims = 0;
@@ -291,7 +300,7 @@ export class Rivals {
   /** Called as a butt lands in a bout: a counter, a butt as he eases, or a clash into his surge. */
   onHit: ((hit: BoutHit) => void) | null = null;
   /** Called as the lizard wins or loses a match, beats a male back by displays, claims a rock, sees off a challenger, wins a female. */
-  onEvent: ((what: 'won' | 'oldBeaten' | 'lost' | 'yielded' | 'flinched' | 'outDisplayed' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
+  onEvent: ((what: 'won' | 'oldBeaten' | 'lost' | 'yielded' | 'flinched' | 'answered' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
   /** The lizard's own display under way (s in, -1 for none), who it's answering, and how far it has escalated (mirroring his). */
   playerDisplayT = -1;
   playerLevel = 0;
@@ -317,9 +326,10 @@ export class Rivals {
       const model = rivalModels[i];
       scene.add(model.root);
       const npc = new Npc(model, world, rock.x, rock.z, rock.yaw, rock.top);
-      this.rivals.push({ npc, rock: i, backDown: r.backDown, bout: r.bout, state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false, chaser: r.backDown === Infinity });
+      model.root.scale.setScalar(r.scale);
+      this.rivals.push({ npc, rock: i, scale: r.scale, bout: r.bout, state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false, chaser: r.name === 'old' });
       // The old male is big and sure of himself: push-ups from his first display.
-      if (r.backDown === Infinity) npc.level = 1;
+      if (r.name === 'old') npc.level = 1;
     });
     FEMALE_SPOTS.forEach((s, i) => {
       const model = femaleModels[i];
@@ -433,12 +443,11 @@ export class Rivals {
       return;
     }
     if (to.state !== 'warn') return;
+    // Answering escalates it; it never makes him back down (the user's ask 2026-12-20: every male takes some doing).
     to.exchanges++;
-    if (to.exchanges >= to.backDown) {
-      this.outDisplayed++;
-      this.beaten(to);
-      this.onEvent?.('outDisplayed', to.rock);
-    } else to.npc.level = Math.max(to.npc.level, Math.min(2, to.exchanges));
+    this.displaysAnswered++;
+    this.onEvent?.('answered', to.rock);
+    to.npc.level = Math.max(to.npc.level, Math.min(2, to.exchanges));
   }
 
   /** Tests: send rival `i` off to sulk now (its rock left vacant), or bring it back now to challenge. */
@@ -459,6 +468,7 @@ export class Rivals {
 
   /** All back as they were (a new run); the lizard's displays and claims forgotten. */
   reset() {
+    this.won.fill(false);
     this.match = null;
     for (const r of this.rivals) {
       const rock = DISPLAY_ROCKS[r.rock];
@@ -622,6 +632,7 @@ export class Rivals {
    * otherwise (it stood still, or he walked into it from wherever) he just butts it aside.
    */
   private contact(r: Rival, toLizard: number, pf: THREE.Vector3) {
+    const CONTACT = contactWith(r.scale);
     if (toLizard >= CONTACT || this.match || !this.suitor.free()) return;
     const nf = r.npc.feet;
     if (this.suitor.pushing() && this.facing(pf, nf.x, nf.z) && this.sinceLost > LOST_GAP) {
@@ -661,13 +672,15 @@ export class Rivals {
       const mz = (pf.z + nf.z) / 2;
       ax = 0;
       az = 1;
-      const half = CONTACT / 2;
-      p.setFeet(this.feet.set(mx, pf.y, mz + half), Math.PI);
-      nf.set(mx, nf.y, mz - half);
+      p.setFeet(this.feet.set(mx, pf.y, mz + reach(1)), Math.PI);
+      nf.set(mx, nf.y, mz - reach(r.scale));
       r.npc.body.setFeet(nf, 0);
       pf.copy(this.feet);
     }
-    this.match = { rival: r, bout: new Bout(r.bout, 7919 * ++this.bouts + r.rock, startWind(this.suitor.fullness())), ax, az, mx: (pf.x + nf.x) / 2, mz: (pf.z + nf.z) / 2 };
+    // The pair's middle, where the lizard's snout meets his: the bigger he is, the further his feet from it.
+    const d0 = Math.hypot(pf.x - nf.x, pf.z - nf.z);
+    const k = reach(1) / (reach(1) + reach(r.scale));
+    this.match = { rival: r, bout: new Bout(r.bout, 7919 * ++this.bouts + r.rock, startWind(this.suitor.fullness())), ax, az, mx: pf.x - ax * d0 * k, mz: pf.z - az * d0 * k, startZ: nf.z };
     r.state = 'shove';
     r.npc.locked = true;
     r.npc.displayT = -1;
@@ -689,7 +702,8 @@ export class Rivals {
     m.rival.npc.boutPhase = b.phase;
     // Both slide along with the push, the pair's middle moved by it; a sidestep swings the lizard
     // out to the side and back, and his lunge carries him on past where it stood.
-    const half = CONTACT / 2;
+    const mine = reach(1);
+    const his = reach(m.rival.scale);
     // Winning drives him back, away from the lizard (the axis points from him to it).
     const cx = m.mx - m.ax * b.push;
     const cz = m.mz - m.az * b.push;
@@ -697,9 +711,9 @@ export class Rivals {
     if (m.side && (m.side.t += dt) < SIDESTEP_TIME) side = m.side.dir * SIDESTEP * Math.sin((Math.PI * m.side.t) / SIDESTEP_TIME);
     const lunge = b.phase === 'lunge' ? LUNGE_REACH * Math.sin((Math.PI * Math.min(b.t, 0.4)) / 0.4) : 0;
     const pf = p.feetAt(1, this.feet);
-    p.carry(cx + m.ax * half - m.az * side - pf.x, 0, cz + m.az * half + m.ax * side - pf.z, 0);
+    p.carry(cx + m.ax * mine - m.az * side - pf.x, 0, cz + m.az * mine + m.ax * side - pf.z, 0);
     const nf = m.rival.npc.body.feetAt(1, m.rival.npc.feet);
-    m.rival.npc.body.carry(cx - m.ax * (half - lunge) - nf.x, 0, cz - m.az * (half - lunge) - nf.z, 0);
+    m.rival.npc.body.carry(cx - m.ax * (his - lunge) - nf.x, 0, cz - m.az * (his - lunge) - nf.z, 0);
     // Nothing holds it there: stop pushing on (backing off), or turn away, and it has given in.
     const turned = Math.abs(wrapAngle(Math.atan2(-m.ax, -m.az) - p.yaw)) > YIELD_TURN;
     const given = this.sinceForward > YIELD_TIME || turned;
@@ -751,7 +765,8 @@ export class Rivals {
     const on = DISPLAY_ROCKS.findIndex((_, i) => this.onRock(i, pf));
     const held = this.held;
     if (held >= 0) {
-      this.away = on === held ? 0 : this.away + dt;
+      // Head to head with a challenger it's still holding it, wherever the bout has carried it.
+      this.away = on === held || this.match ? 0 : this.away + dt;
       if (this.away > AWAY_TIME) {
         this.owner[held] = null;
         this.onEvent?.('lostRock', held);
@@ -766,6 +781,7 @@ export class Rivals {
     if ((this.claiming.t += dt) >= CLAIM_TIME) {
       this.owner[on] = 'player';
       this.claims++;
+      this.won[on] = true;
       this.away = 0;
       this.claiming = null;
       this.onEvent?.('claimed', on);
