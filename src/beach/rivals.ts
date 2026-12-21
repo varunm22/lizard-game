@@ -6,8 +6,8 @@ import { PlayerController } from '../player/controller';
 import { MovementStateMachine, movementFacts } from '../player/state';
 import type { LizardModel } from '../player/lizardModel';
 import { LizardVisual } from '../player/visual';
-import { CACTUS_GROUP, IGNORE_BODIES, IGUANA_GROUP, PLANT_STEM_GROUP, terrainHeight } from '../world/terrain';
-import { DISPLAY_ROCKS, FEMALE_SPOTS, SULK_SPOTS } from './layout';
+import { CACTUS_GROUP, IGNORE_BODIES, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, RIVAL_GROUP, terrainHeight } from '../world/terrain';
+import { DISPLAY_ROCKS, DISPLAY_TOPS, FEMALE_SPOTS, SULK_SPOTS } from './layout';
 import { butt, KNOCK_EASE, LUNGE_REACH, LUNGE_WINDOW, meet, MISS_TIME, shove, type Side, TEMPERS, type Temper, TOUCH, TUMBLE, TUMBLE_TIME, uphill } from './scuffle';
 
 /** Bitten by the bull, a male skids this fast (m/s) for this long (s) before he runs. */
@@ -85,7 +85,7 @@ export const RIVALS = [
   { scale: 1.3, temper: TEMPERS.seasoned, tint: [0.96, 0.92, 0.9], name: 'seasoned' },
 ] as const;
 /** A rival's fighting state, fresh. */
-const FRESH = { phase: 'wait', phaseT: 0, lunges: 0, landed: false, knockX: 0, knockZ: 0, tumble: 0, hesitate: 0, wasOn: true, sinceHit: Infinity } as const satisfies Partial<Rival>;
+const FRESH = { phase: 'wait', phaseT: 0, lunges: 0, landed: false, landedT: 0, knockX: 0, knockZ: 0, moveX: 0, moveZ: 0, tumble: 0, hesitate: 0, wasOn: true, sinceHit: Infinity } as const satisfies Partial<Rival>;
 /** He fights a lizard this near (m, centre to centre) or up on his rock. */
 const ENGAGE = 0.45;
 const CHASER_ENGAGE = 0.3;
@@ -98,7 +98,7 @@ const LUNGE_TIME = 0.25;
 const OFF_TIME = 0.9;
 const WAITS = [1.6, 2.4, 2.0];
 /** A lunge starts only with the lizard within this (m, skin to skin) ahead. */
-const LUNGE_FROM = 0.06;
+const LUNGE_FROM = 0.08;
 /** The lizard braced, standing its ground (its brace against a push). */
 const LIZARD_BRACE = 0.3;
 /** A gape (F) works on a male this near (m, skin to skin) that the lizard faces, then not again for this long (s). */
@@ -118,6 +118,28 @@ const CHASE_TIME = 30;
  */
 const CHASE_STRIDE = 0.85;
 const RACE_STRIDE = 1.4;
+/** Knocks and pushes move a body through this time constant (s): a shove builds over a few frames rather than jumping. */
+const FOLLOW = 0.06;
+/** A chasing male shoves the lizard again no sooner than this after the last (s). */
+const CHASE_REKNOCK = 1.0;
+/** Feet this far (m) out over a display rock's flat face still count as up on it. */
+const TOP_GIVE = 0.008;
+
+/** Whether (x, z) is inside outline `poly` (anticlockwise, convex), or within `give` of its edge. */
+function within(poly: { x: number; z: number }[], x: number, z: number, give: number): boolean {
+  let worst = Infinity;
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k];
+    const b = poly[(k + 1) % poly.length];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const len = Math.hypot(ex, ez) || 1;
+    // Inward distance from this edge (positive inside an anticlockwise outline, seen from above).
+    worst = Math.min(worst, (ex * (z - a.z) - ez * (x - a.x)) / len);
+  }
+  return worst > -give;
+}
+
 /** A male this near the lizard (m, skin to skin) on his rock's flank is fighting it for the top: its claim doesn't count. */
 const PRESS_GAP = 0.012;
 /** Charged off the bull's beach, a male flees here (out past the females) and stays away. */
@@ -160,9 +182,12 @@ export class Npc {
     yaw: number,
     /** Standing this high (m) over the ground: up on a rock. */
     up = 0,
+    /** A rival male: his body and the lizard's pass through each other, meeting in code (`RIVAL_GROUP`). */
+    rival = false,
   ) {
-    this.body = new PlayerController(world, new THREE.Vector3(x, terrainHeight(x, z) + up + 0.005, z), (IGUANA_GROUP << 16) | 0xffff);
+    this.body = new PlayerController(world, new THREE.Vector3(x, terrainHeight(x, z) + up + 0.005, z), ((rival ? RIVAL_GROUP : IGUANA_GROUP) << 16) | 0xffff);
     this.body.setFeet(this.body.feetAt(1, this.feet), yaw);
+    if (rival) this.body.moveGroups = (0xffff << 16) | (0xffff & ~PLAYER_GROUP);
     this.body.stillGroups = IGNORE_BODIES;
     this.body.climbGroups = IGNORE_BODIES & ~PLANT_STEM_GROUP & ~CACTUS_GROUP;
     this.visual = new LizardVisual(model, this.body, world);
@@ -229,11 +254,15 @@ export interface Rival {
   phase: 'wait' | 'rush' | 'rest' | 'gather' | 'lunge' | 'off';
   phaseT: number;
   lunges: number;
-  /** His lunge or rush has landed already. */
+  /** His lunge or rush has landed already, and since a chase's shove landed (s). */
   landed: boolean;
+  landedT: number;
   /** Knocked back: how fast (m/s, level), easing off. */
   knockX: number;
   knockZ: number;
+  /** How fast he's being moved by knocks and pushes (m/s, level), following them smoothly (`FOLLOW`). */
+  moveX: number;
+  moveZ: number;
   /** Tumbling, gaped at (hesitating), or off balance: time left (s). */
   tumble: number;
   hesitate: number;
@@ -315,6 +344,9 @@ export class Rivals {
   /** The lizard knocked back (m/s, level, easing off), tumbling, off balance from a missed lunge (s left), and its lunge's reach left (s). */
   private knockX = 0;
   private knockZ = 0;
+  /** How fast the lizard is being moved by knocks and pushes (m/s, level), following them smoothly. */
+  private moveX = 0;
+  private moveZ = 0;
   tumble = 0;
   private offBalance = 0;
   private lungeLeft = 0;
@@ -350,7 +382,7 @@ export class Rivals {
       const rock = DISPLAY_ROCKS[i];
       const model = rivalModels[i];
       scene.add(model.root);
-      const npc = new Npc(model, world, rock.x, rock.z, rock.yaw, rock.top);
+      const npc = new Npc(model, world, rock.x, rock.z, rock.yaw, rock.top, true);
       model.root.scale.setScalar(r.scale);
       this.rivals.push({ npc, rock: i, scale: r.scale, temper: r.temper, state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false, chaser: r.name === 'old', ...FRESH });
       // The old male is big and sure of himself: push-ups from his first display.
@@ -531,7 +563,7 @@ export class Rivals {
 
   /** The lizard went down: whatever knock or stumble it was in is over. */
   callOff() {
-    this.knockX = this.knockZ = 0;
+    this.knockX = this.knockZ = this.moveX = this.moveZ = 0;
     this.tumble = this.offBalance = this.lungeLeft = 0;
     this.retake = 0;
   }
@@ -827,11 +859,10 @@ export class Rivals {
     const pl = p.player;
     const free = p.free();
     const ease = Math.exp(-KNOCK_EASE * dt);
-    // The lizard: its knock, its stumble and its lunge.
-    if (Math.hypot(this.knockX, this.knockZ) > 1e-3 && free) {
-      const by = this.rivals.find((r) => r.state !== 'routed')?.npc.body.collider;
-      if (by) pl.shove(this.knockX * dt, this.knockZ * dt, by);
-    }
+    // What moves the lizard this step (m/s): its knock, then pushes from whoever's against it.
+    let liftX = this.knockX;
+    let liftZ = this.knockZ;
+    let by: RAPIER.Collider | null = null;
     this.knockX *= ease;
     this.knockZ *= ease;
     this.tumble = Math.max(0, this.tumble - dt);
@@ -847,15 +878,27 @@ export class Rivals {
       r.tumble = Math.max(0, r.tumble - dt);
       r.hesitate = Math.max(0, r.hesitate - dt);
       r.sinceHit += dt;
-      // His knock carries him on, easing off.
-      if (Math.hypot(r.knockX, r.knockZ) > 1e-3) npc.body.shove(r.knockX * dt, r.knockZ * dt, pl.collider);
+      // His knock carries him on, easing off; pushes add to it below.
+      let himX = r.knockX;
+      let himZ = r.knockZ;
       r.knockX *= ease;
       r.knockZ *= ease;
+      r.landedT += dt;
+      const carry = () => {
+        // He follows what moves him smoothly (a shove builds, it doesn't teleport him).
+        const f = 1 - Math.exp(-dt / FOLLOW);
+        r.moveX += (himX - r.moveX) * f;
+        r.moveZ += (himZ - r.moveZ) * f;
+        if (Math.hypot(r.moveX, r.moveZ) > 1e-4) npc.body.shove(r.moveX * dt, r.moveZ * dt, pl.collider);
+      };
       // Knocked off his rock's top by the lizard's lunge: a goal.
       const on = this.onRock(r.rock, npc.body.feetAt(1, npc.feet));
       if (r.wasOn && !on && r.sinceHit < 1.5 && r.state === 'warn') this.knockOffs++;
       r.wasOn = on;
-      if (!free || r.state === 'routed' || r.state === 'retreat' || r.state === 'sulk' || r.thrown) continue;
+      if (!free || r.state === 'routed' || r.state === 'retreat' || r.state === 'sulk' || r.thrown) {
+        carry();
+        continue;
+      }
       const m = meet(this.flatOf(pl.position.x, pl.position.z, pl.yaw, 1, this.flatA), this.flatOf(npc.body.position.x, npc.body.position.z, npc.body.yaw, r.scale, this.flatB));
       nearest = Math.min(nearest, m.gap);
       const dy = pf.y - npc.feet.y;
@@ -886,29 +929,51 @@ export class Rivals {
       // His lunge or rush landing on it (once each).
       if ((r.phase === 'lunge' || r.phase === 'rush' || r.state === 'chase') && !r.landed && m.gap < LUNGE_REACH && m.bFaces > 0.5 && r.state !== 'hold' && r.state !== 'return') {
         const hit = butt({ ...him, push: 1 }, { ...lizard, offBalance: this.offBalance > 0 || this.tumble > 0 });
-        // A chase's or a rush's shove is clumsier than a lunge's.
+        // A chase's or a rush's shove is clumsier than a lunge's; a chase's shoulders it along
+        // without bowling it over.
         const k = r.state === 'chase' ? 0.6 : r.phase === 'rush' ? 0.5 : 1;
-        this.knockX += m.nx * hit.knock * k;
-        this.knockZ += m.nz * hit.knock * k;
-        if (hit.knock * k > TUMBLE) this.knocked();
+        const knock = r.state === 'chase' ? Math.min(hit.knock * k, TUMBLE * 0.8) : hit.knock * k;
+        this.knockX += m.nx * knock;
+        this.knockZ += m.nz * knock;
+        if (knock > TUMBLE) this.knocked();
         r.landed = true;
+        r.landedT = 0;
         if (r.state === 'chase') r.phase = 'rest';
         this.onHit?.('hit', hit.knock * k);
       }
-      if (r.state === 'chase' && m.gap > 0.05) r.landed = false;
-      if (m.gap > TOUCH) continue;
+      // A chase shoves again only once they've come apart and a moment has passed.
+      if (r.state === 'chase' && m.gap > 0.05 && r.landedT > CHASE_REKNOCK) r.landed = false;
+      if (m.gap > TOUCH) {
+        carry();
+        continue;
+      }
+      by = npc.body.collider;
       // Pushing: the weaker slid back along the line between them.
       const v = shove(lizard, him);
-      if (v > 0) pl.shove(m.nx * v * dt, m.nz * v * dt, npc.body.collider);
-      else if (v < 0) npc.body.shove(m.nx * v * dt, m.nz * v * dt, pl.collider);
+      if (v > 0) {
+        liftX += m.nx * v;
+        liftZ += m.nz * v;
+      } else if (v < 0) {
+        himX += m.nx * v;
+        himZ += m.nz * v;
+      }
       // Overlapping drawn bodies (his drawn bigger than his physics body) eased apart, the lighter moving more.
       if (m.gap < 0) {
-        const out = Math.min(-m.gap, 0.4 * dt);
+        const out = Math.min(-m.gap / dt, 0.4);
         const mine = r.temper.mass / (1 + r.temper.mass);
-        pl.shove(m.nx * out * mine, m.nz * out * mine, npc.body.collider);
-        npc.body.shove(-m.nx * out * (1 - mine), -m.nz * out * (1 - mine), pl.collider);
+        liftX += m.nx * out * mine;
+        liftZ += m.nz * out * mine;
+        himX -= m.nx * out * (1 - mine);
+        himZ -= m.nz * out * (1 - mine);
       }
+      carry();
     }
+    // The lizard follows what moves it smoothly too.
+    const f = 1 - Math.exp(-dt / FOLLOW);
+    this.moveX += ((free ? liftX : 0) - this.moveX) * f;
+    this.moveZ += ((free ? liftZ : 0) - this.moveZ) * f;
+    by ??= this.rivals.find((r) => r.state !== 'routed')?.npc.body.collider ?? null;
+    if (free && by && Math.hypot(this.moveX, this.moveZ) > 1e-4) pl.shove(this.moveX * dt, this.moveZ * dt, by);
     // A lunge that ran out with a male close by and hit nothing: off balance.
     if (lunging && !lungeLanded && (this.lungeLeft -= dt) <= 0 && nearest < MISS_NEAR) {
       this.offBalance = MISS_TIME;
@@ -1036,8 +1101,10 @@ export class Rivals {
   /** Whether (feet) is up on display rock i. */
   onRock(i: number, pf: THREE.Vector3) {
     const d = DISPLAY_ROCKS[i];
-    // On its flat top: within its rim (a little give for the feet) and up at its height.
-    return Math.hypot(pf.x - d.x, pf.z - d.z) < d.r * d.flat + 0.01 && pf.y > terrainHeight(d.x, d.z) + d.top * 0.7;
+    // On its flat face (a little give for the feet over its rim) and up at its height.
+    if (pf.y <= terrainHeight(d.x, d.z) + d.top * 0.7) return false;
+    const top = DISPLAY_TOPS[i];
+    return top ? within(top, pf.x, pf.z, TOP_GIVE) : Math.hypot(pf.x - d.x, pf.z - d.z) < d.r * d.flat + TOP_GIVE;
   }
 
   private stepFemales(dt: number, pf: THREE.Vector3) {

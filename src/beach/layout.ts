@@ -64,6 +64,9 @@ export const SULK_SPOTS = [
   { x: 2.9, z: 2.9 },
   { x: -1.4, z: 3.4 },
 ] as const;
+/** Each display rock's flat top as built (`buildBeachProps`): its outline (x, z), corner by corner. */
+export const DISPLAY_TOPS: ({ x: number; z: number }[] | null)[] = DISPLAY_ROCKS.map(() => null);
+
 /** Where the females bask together behind the old male's rock. */
 export const FEMALE_SPOTS = [
   { x: 0.95, z: 2.15, yaw: 1.4 },

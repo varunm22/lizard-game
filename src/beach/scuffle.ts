@@ -98,6 +98,8 @@ export const TEMPERS = {
 
 /** At strength 1 over the other's, the weaker is slid back this fast (m/s). */
 export const SHOVE_SPEED = 0.22;
+/** The fastest a shove slides the weaker (m/s), approached smoothly. */
+export const SHOVE_MAX = 0.3;
 /** A landed lunge knocks the other back at up to this (m/s), easing off at `KNOCK_EASE` (1/s); this fast, or faster, it tumbles. */
 export const BUTT_SPEED = 0.55;
 export const KNOCK_EASE = 7;
@@ -136,8 +138,10 @@ export function shove(a: Side, b: Side): number {
   const pa = a.push * a.mass * a.k * fa;
   const pb = b.push * b.mass * b.k * fb;
   const drive = pa - pb;
-  if (drive > 0) return -Math.max(0, drive - b.brace * b.mass * b.k * fb) / b.mass * SHOVE_SPEED;
-  return Math.max(0, -drive - a.brace * a.mass * a.k * fa) / a.mass * SHOVE_SPEED;
+  // However much stronger, a shove tops out at a steady push (`SHOVE_MAX`), not a catapult.
+  const top = (v: number) => SHOVE_MAX * Math.tanh(v / SHOVE_MAX);
+  if (drive > 0) return -top((Math.max(0, drive - b.brace * b.mass * b.k * fb) / b.mass) * SHOVE_SPEED);
+  return top((Math.max(0, -drive - a.brace * a.mass * a.k * fa) / a.mass) * SHOVE_SPEED);
 }
 
 /**

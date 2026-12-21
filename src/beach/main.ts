@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d';
 import { FIXED_DT, startLoop } from '../loop';
 import { createScene, followSun } from '../render/scene';
 import { pushAnimalsOff } from '../creatures/solidBody';
-import { ANIMAL_GROUP, buildTerrain, EDGE_WALL_GROUP, IGNORE_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, terrainHeight } from '../world/terrain';
+import { ANIMAL_GROUP, buildTerrain, EDGE_WALL_GROUP, IGNORE_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, RIVAL_GROUP, terrainHeight } from '../world/terrain';
 import { updateUnderwaterView, WATER_Y, waterDepth } from '../world/shore';
 import { covers } from '../world/obstacles';
 import { Cover } from '../world/cover';
@@ -69,7 +69,7 @@ const TEXT: HudText = {
 };
 
 /** Rays for the ground itself: past plants, sea lions, iguanas, the lizard and the edge walls. */
-const SURFACE_ONLY = (0xffff << 16) | (0xffff & ~(EDGE_WALL_GROUP | PLANT_STEM_GROUP | IGUANA_GROUP | PLAYER_GROUP | ANIMAL_GROUP));
+const SURFACE_ONLY = (0xffff << 16) | (0xffff & ~(EDGE_WALL_GROUP | PLANT_STEM_GROUP | IGUANA_GROUP | RIVAL_GROUP | PLAYER_GROUP | ANIMAL_GROUP));
 
 /** The sea lion beach (`?level=beach`), the last stage: ashore past the bull, and win a rock on the lek. */
 export async function beach() {
@@ -91,6 +91,9 @@ export async function beach() {
   const player = new PlayerController(world, new THREE.Vector3(START.x, terrainHeight(START.x, START.z), START.z), (PLAYER_GROUP << 16) | 0xffff);
   player.setFeet(player.feetAt(1, new THREE.Vector3()), START.yaw);
   player.stillGroups = IGNORE_IGUANAS;
+  // The rival males' physics bodies are only lizard-sized under their bigger drawn ones: walking, it
+  // passes through them, and their drawn bodies meet and push in code (Rivals.stepBodies).
+  player.moveGroups = (0xffff << 16) | (0xffff & ~RIVAL_GROUP);
   const states = new MovementStateMachine();
   const lizard = await LizardModel.load(lizardUrl);
   await wearBreedingColours(lizard);
@@ -279,8 +282,9 @@ export async function beach() {
     rawInput = input;
     lunged = input.run && !runWas;
     runWas = input.run;
-    // Bowled over by a rival's lunge, it can't do anything for a moment.
-    if (run.held || rivals.tumble > 0) input = { ...input, ...still };
+    // Bowled over by a rival's lunge, it scrambles: a little say in where it goes, no running or lunging.
+    if (run.held) input = { ...input, ...still };
+    else if (rivals.tumble > 0) input = { ...input, move: { x: input.move.x * 0.6, y: input.move.y * 0.3 }, run: false };
     run.step(dt, input.move.x !== 0 || input.move.y !== 0);
     sealions.step(dt);
     rivals.step(dt);

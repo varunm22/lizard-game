@@ -43,12 +43,17 @@ export const CACTUS_GROUP = 0x0020;
  * wherever the iguanas are.
  */
 export const ANIMAL_GROUP = 0x0040;
+/**
+ * The beach's rival males (src/beach/rivals.ts): the lizard and they pass through each other's
+ * physics bodies, their drawn bodies meeting and pushing in code (`src/beach/scuffle.ts`) instead.
+ */
+export const RIVAL_GROUP = 0x0080;
 /** Queries that see everything but the other iguanas and animals. */
-export const IGNORE_IGUANAS = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~ANIMAL_GROUP);
+export const IGNORE_IGUANAS = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~RIVAL_GROUP & ~ANIMAL_GROUP);
 /** Queries that see everything but the iguanas' bodies, the player's included, and the animals'. */
-export const IGNORE_BODIES = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~PLAYER_GROUP & ~ANIMAL_GROUP);
+export const IGNORE_BODIES = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~RIVAL_GROUP & ~PLAYER_GROUP & ~ANIMAL_GROUP);
 /** Queries that see neither plant stems nor the other iguanas and animals. */
-export const IGNORE_STEMS_AND_IGUANAS = IGNORE_STEMS & ~IGUANA_GROUP & ~ANIMAL_GROUP;
+export const IGNORE_STEMS_AND_IGUANAS = IGNORE_STEMS & ~IGUANA_GROUP & ~RIVAL_GROUP & ~ANIMAL_GROUP;
 /** Bodies that see past the animals: the other iguanas and hatchlings, on their own errands. */
 export const IGNORE_ANIMALS = (0xffff << 16) | (0xffff & ~ANIMAL_GROUP);
 

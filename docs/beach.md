@@ -65,20 +65,26 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   Face-offs are bodies, not a mini-game (`scuffle.ts`, the user's ask 2026-12-21: "organic", the
   normal controls, a goal you can see rather than bars). The goal: be up on a rock's top (`onRock`)
   with its male off it for his `Temper.hold` (young 1.5 s, seasoned 1.8, old 3.5; `Rivals.holdTime`);
-  each display rock is cut off flat (`mesaOf` in props.ts) with a pale salt crust (`crustOf`) out to
-  `flat` of its radius (young 0.7, seasoned 0.6, old 0.55: the old male's barely fits him), and that
-  crust is exactly what counts as on top (user's ask 2026-12-21: make it obvious). A ring fills while that's so and empties when it
+  each display rock is sawn off flat (`mesaOf` in props.ts: the mesh clipped at a height and capped
+  with one face, sized to a disc of `flat` of its radius: young 0.7, seasoned 0.6, old 0.55), the face
+  a little paler (salt and old guano), and that face's outline (`DISPLAY_TOPS`) is exactly what
+  counts as on top (user's ask 2026-12-21: make it obvious, part of the rock). A ring fills while that's so and empties when it
   isn't (`BeachHud.claim`, the only HUD). Bodies touching (`meet`: the closest points of the two
   drawn midlines, `TOUCH`) push along the line between them (`shove`): each pushes with weight
   (`Temper.mass`, scale squared) × push × slope (`uphill`, the higher one up to half again) ×
   facing; the winner's surplus must beat the loser's brace, and slides it back (`SHOVE_SPEED`)
-  through the real world (`PlayerController.shove`), off ledges and down slopes. The lizard pushes
+  through the real world (`PlayerController.shove`), off ledges and down slopes, topping out at
+  `SHOVE_MAX`. Knocks and pushes move each body through a short lag (`FOLLOW`), so a shove builds
+  over a few frames. The males' physics bodies are only lizard-sized, so they and the lizard pass
+  through each other's (`RIVAL_GROUP`): only the drawn bodies meet (user report 2026-12-21: the two
+  physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
   walking forward into him (× `vigour(warmth)`), and braces standing (`LIZARD_BRACE`). A lunge
   (Shift, `LUNGE_WINDOW`) that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
   braced male head on, half again more off balance), with a bounce off a braced heavier one; one
   that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
   `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
-  lizard's input held). Caught reared up for his lunge (`gather`, the tell), a male is off balance:
+  lizard scrambling: a little steering, no running or lunging). A chasing male's shove never bowls it
+  over, and comes again no sooner than `CHASE_REKNOCK`. Caught reared up for his lunge (`gather`, the tell), a male is off balance:
   that's the moment to lunge into him. F with no algae in reach and a fighting male close in front is a gape
   (`gape`, the eat pop-up says "to gape"): he hesitates (`Temper.gape`: young 1.2 s, seasoned 0.7,
   old 0.5) and any lunge coming is broken off. Each male's `TEMPERS` (west to east, easiest first):
