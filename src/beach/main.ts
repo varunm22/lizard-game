@@ -177,7 +177,7 @@ export async function beach() {
   sealions.prey = run.prey;
   // The bull sees rival males off his beach too: that's what gets the old male off his rock.
   sealions.intruders = () => rivals.intruders();
-  sealions.onCharge = (i) => rivals.rout(i);
+  sealions.onCharge = (i, fx, fz, by) => rivals.rout(i, fx, fz, by);
   const climate = new ClimateSense(player, cover, () => [...rivals.rivals.map((r) => r.npc), ...rivals.females.map((f) => f.npc)].map((n) => n.body.position), waterDepth, beachLava);
   const rockGlow = new RockGlow(scene);
   const glowStates: RockGlowState[] = rivals.owner.map(() => 'held');
@@ -245,7 +245,7 @@ export async function beach() {
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
       chase: ['He comes after you!', 'Turn and butt heads.'],
-      routed: ['The bull charges him!', 'His rock is free.'],
+      routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
       lostRock: ['Rock lost', 'Off your rock too long, or pushed off it.'],
       chosen: ['', ''],
       female: ['', ''],

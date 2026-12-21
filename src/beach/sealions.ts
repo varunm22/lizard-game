@@ -23,6 +23,8 @@ export interface Intruder {
   z: number;
   /** Out on open ground, where he'd go for it (not swimming, not routed already). */
   open: boolean;
+  /** His body, for the bull to reach him skin to skin. */
+  collider: RAPIER.Collider;
 }
 
 export type BullState = 'patrol' | 'rear' | 'charge' | 'back';
@@ -52,6 +54,13 @@ const COOLDOWN = 4;
 const PATROL_SPEED = 0.16;
 /** His head this near the lizard's body (m, skin to skin) hits it, and throws it this far. */
 const HIT_REACH = 0.02;
+/**
+ * Reaching a rival male he's charging (his forebody this near the male's body, m), he lunges and
+ * bites at him for this long (s), throwing him aside, and only then is the male seen off (the user's
+ * ask 2026-12-21: not as the charge starts, from metres away).
+ */
+const MAUL_REACH = 0.03;
+export const MAUL_TIME = 0.8;
 const THROW = 0.12;
 /** A pup gets curious about the lizard within this (m), comes at this speed, and nudges it this far over this long (s). */
 export const PUP_CURIOUS = 0.55;
@@ -235,7 +244,8 @@ export class SeaLions {
   prey: BeachPrey | null = null;
   /** The rival males, for him to see off his beach too (each `Intruder`, by index), and called as he charges one. */
   intruders: (() => Intruder[]) | null = null;
-  onCharge: ((intruder: number) => void) | null = null;
+  /** Called as he reaches a male he's charging and bites at him: which, and the way he's thrown (unit x, z). */
+  onCharge: ((intruder: number, fx: number, fz: number, by: RAPIER.Collider) => void) | null = null;
   /** What he's rearing at or charging: the lizard, or a rival male by index. */
   quarry: 'lizard' | number = 'lizard';
   /** Each cow's bark left (s): woken by her pup's nudge. */
@@ -246,6 +256,8 @@ export class SeaLions {
   private cooldown = 0;
   private beatTo = BULL_BEAT.x1;
   private hit = false;
+  /** Left of his lunge at a male he's caught (s), or 0. */
+  private maul = 0;
   private feet = new THREE.Vector3();
   private time = 0;
   /** His play under water (`play`): breathing at the surface or not and until when, the next dart, the one under way, and a roll. */
@@ -291,6 +303,8 @@ export class SeaLions {
   }
 
   get danger(): 'none' | 'watched' | 'chased' {
+    // After a rival male, he's no danger to the lizard (no "Charge!" over its bout).
+    if (this.quarry !== 'lizard') return 'none';
     if (this.bullState === 'rear') return 'watched';
     return this.bullState === 'charge' ? 'chased' : 'none';
   }
@@ -403,10 +417,6 @@ export class SeaLions {
       // A male on his sand he comes for from anywhere on his beat: it's his beach.
       const near = males.findIndex((m) => wantedMale(m));
       this.quarry = near >= 0 ? near : 'lizard';
-      if (near >= 0 && this.bullState === 'charge') {
-        this.routs++;
-        this.onCharge?.(near);
-      }
     }
     const q = this.quarry === 'lizard' ? null : males[this.quarry];
     const tx = q ? q.x : feet.x;
@@ -465,15 +475,26 @@ export class SeaLions {
           this.bullState = 'charge';
           this.timer = 0;
           this.hit = false;
-          if (q) {
-            this.routs++;
-            this.onCharge?.(this.quarry as number);
-          }
+          this.maul = 0;
         }
         break;
       }
       case 'charge': {
         this.timer += dt;
+        // Caught: he lunges and bites, head thrown down and jaws wide, where he stands; then he's done.
+        if (this.maul > 0) {
+          const k = 1 - this.maul / MAUL_TIME;
+          b.head(b.yaw, 0, 0, dt);
+          lift = 0.9;
+          jaw = 0.9 * Math.sin(Math.PI * Math.min(1, k * 1.6));
+          body.nod = -0.35 * Math.sin(Math.PI * k);
+          body.look = 0;
+          if ((this.maul -= dt) <= 0) {
+            this.maul = 0;
+            this.endCharge();
+          }
+          break;
+        }
         // Faster in the water than galumphing up the sand.
         const speed = deep ? CHARGE_SPEED * 1.3 : CHARGE_SPEED;
         b.head(atLizard, CHARGE_TURN, speed, dt);
@@ -485,7 +506,11 @@ export class SeaLions {
         jaw = 0.35 * Math.max(0, Math.sin(this.timer * 7));
         body.look = 0;
         body.nod = 0;
-        if (!q && this.touching(b, HIT_REACH) && this.prey) {
+        if (q && this.touching(b, MAUL_REACH, q.collider)) {
+          this.routs++;
+          this.maul = MAUL_TIME;
+          this.onCharge?.(this.quarry as number, Math.sin(b.yaw), Math.cos(b.yaw), b.collider);
+        } else if (!q && this.touching(b, HIT_REACH) && this.prey) {
           const fx = Math.sin(b.yaw);
           const fz = Math.cos(b.yaw);
           if (this.prey.struck(fx, fz)) {
@@ -578,6 +603,7 @@ export class SeaLions {
     if (lizard && this.bullState === 'charge' && !this.hit) this.dodged++;
     if (lizard && warned && this.bullState === 'rear') this.dodged++;
     this.quarry = 'lizard';
+    this.maul = 0;
     this.bullState = 'back';
     this.cooldown = COOLDOWN;
   }
@@ -657,10 +683,9 @@ export class SeaLions {
 
   /** Whether a pup has walked into a cow (it goes round by stopping and turning on). */
   /** Its forebody (head, neck or chest) within `reach` (m) of the lizard's body: their solid bodies, skin to skin. */
-  private touching(l: SeaLion, reach: number) {
-    const lizard = this.player.collider;
+  private touching(l: SeaLion, reach: number, other: RAPIER.Collider = this.player.collider) {
     return l.colliders.slice(0, 4).some((c) => {
-      const hit = c.contactCollider(lizard, reach);
+      const hit = c.contactCollider(other, reach);
       return !!hit && hit.distance < reach;
     });
   }

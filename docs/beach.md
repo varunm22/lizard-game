@@ -39,8 +39,11 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   `VITALS.bullHit` (cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
   without a hit counts as dodged. He won't charge into his own cows: anything within `COW_SHELTER`
   of a cow (past half her length) is left alone (`sheltered`). A rival male out on his stretch is
-  charged before the lizard (`intruders`, `quarry`, even mid-charge), and the charge routs him
-  (`onCharge` → `Rivals.rout`, counted in `routs`). Pups come over to a lizard within `PUP_CURIOUS`,
+  charged before the lizard (`intruders`, `quarry`, even mid-charge). Only when his forebody reaches
+  the male (`MAUL_REACH`) is the male routed: the bull lunges and bites for `MAUL_TIME`, the male is
+  thrown flat along the bull's heading (`THROWN_SPEED` for `THROWN_TIME`), then flees (`onCharge` →
+  `Rivals.rout`, counted in `routs`; the user's ask 2026-12-21: not from metres away as the charge
+  starts). While he's after a male there's no "Charge!" banner (`danger` is the lizard's only). Pups come over to a lizard within `PUP_CURIOUS`,
   nudge it (`player.shove`) and go back to their mothers. A nudge wakes the pup's mother: for
   `ALARM_TIME` she sits up and barks, her shelter is off, and the bull comes for the lizard anywhere
   on his stretch or within `ALARM_REACH` of her, from any distance, `ALARM_REACH` further up the sand. The bull's hit and a pup's nudge only count when its forebody
@@ -80,14 +83,14 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   up with his back to the beach (the lizard set above him, axis north), and each counter or dodge
   drives him a big step down off his rock, which sits on the field's edge above a clear lane between
   the cows, toward the bull's sand. On the sand the bull comes for him from anywhere on his beat (he
-  swims over, `CHARGE_SPEED` 1.3x, then rears within `NOTICE`), and the charge routs him. Tuned with
+  swims over, `CHARGE_SPEED` 1.3x, then rears within `NOTICE`), charges, and routs him when he reaches him. Tuned with
   scripted players: reading 80% of tells right, warm and fed, drives him down in about 11 s, 3 times
   in 4; cold or hungry it's slower and fails more. Pushed back the lizard is butted off (`bump`); and not pushing on for
   `YIELD_TIME` or turning `YIELD_TURN` off him is giving in (event `'yielded'`, a loss, his rock his).
   A male touching a lizard that isn't pushing back (it stood still, or he caught it up) butts it
   aside (`contact`, `bump`), never a match. After one display he comes off his rock and chases the lizard at a
   walk (`chase`, `CHASE_PACE`) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
-  passes. Charged by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
+  passes. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
   away for the run. Standing on a vacant rock for `CLAIM_TIME` claims it; seeing off the male who
   comes back for it counts as `defended` (a goal). Only the old male's rock (`OLD_ROCK`, the middle,
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:

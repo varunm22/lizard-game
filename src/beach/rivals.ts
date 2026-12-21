@@ -11,6 +11,9 @@ import { CACTUS_GROUP, IGNORE_BODIES, IGNORE_STEMS_AND_IGUANAS, IGUANA_GROUP, PL
 import { DISPLAY_ROCKS, FEMALE_SPOTS, SULK_SPOTS } from './layout';
 import { Bout, BOUT_PROFILES, type BoutHit, type BoutPhase, type BoutProfile, startWind } from './bout';
 
+/** Bitten by the bull, a male skids this fast (m/s) for this long (s) before he runs. */
+const THROWN_SPEED = 0.35;
+const THROWN_TIME = 0.6;
 /** How high above its feet a bout lifts either of the pair onto rising ground (m). */
 const MATCH_LIFT = 0.1;
 /** What a bout stands them on: ground and rock, not plants, iguanas, animals or the lizard. */
@@ -222,6 +225,8 @@ export interface Rival {
   challenging: boolean;
   /** The lizard has already answered (or started to) his last display. */
   answered: boolean;
+  /** Thrown by the bull's bite: the way (unit x, z), time left (s) and the bull's body, or null. */
+  thrown?: { ax: number; az: number; t: number; by: RAPIER.Collider } | null;
   /** Chases an intruder off rather than backing down (the old male). */
   chaser: boolean;
 }
@@ -355,7 +360,7 @@ export class Rivals {
 
   /** The rival males where the bull might see them: out in the open unless already routed. */
   intruders() {
-    return this.rivals.map((r) => ({ x: r.npc.feet.x, z: r.npc.feet.z, open: r.state !== 'routed' && !r.npc.body.swimming }));
+    return this.rivals.map((r) => ({ x: r.npc.feet.x, z: r.npc.feet.z, open: r.state !== 'routed' && !r.npc.body.swimming, collider: r.npc.body.collider }));
   }
 
   /** The old male is out chasing the lizard. */
@@ -363,9 +368,18 @@ export class Rivals {
     return this.rivals.some((r) => r.chaser && r.state === 'chase');
   }
 
-  /** The bull charges rival `i`: he flees the beach and the lek, for good this run, his rock left vacant. */
-  rout(i: number) {
-    if (this.flee(this.rivals[i])) this.onEvent?.('routed', this.rivals[i].rock);
+  /**
+   * The bull has caught rival `i` and bites at him: he's thrown along (fx, fz), flat, then flees the
+   * beach and the lek, for good this run, his rock left vacant.
+   */
+  rout(i: number, fx = 0, fz = 0, by: RAPIER.Collider | null = null) {
+    const r = this.rivals[i];
+    if (!this.flee(r)) return;
+    if (by) {
+      r.thrown = { ax: fx, az: fz, t: THROWN_TIME, by };
+      r.npc.flat = true;
+    }
+    this.onEvent?.('routed', r.rock);
   }
 
   /** Off the lek for good this run (routed by the bull, or the old male beaten head to head); false if already gone. */
@@ -481,6 +495,7 @@ export class Rivals {
       r.npc.feet.copy(this.feet);
       r.npc.flat = false;
       r.npc.level = r.chaser ? 1 : 0;
+      r.thrown = null;
       Object.assign(r, { state: 'hold', exchanges: 0, sinceDisplay: 0, timer: 0, challenging: false, answered: false });
     }
     for (const f of this.females) {
@@ -579,6 +594,18 @@ export class Rivals {
         } else this.contact(r, toLizard, pf);
         break;
       case 'routed': {
+        // Bowled over by the bull first: skidding along flat, then up and away.
+        const th = r.thrown;
+        if (th) {
+          npc.input.move.x = npc.input.move.y = 0;
+          npc.input.run = false;
+          npc.body.shove(th.ax * THROWN_SPEED * dt, th.az * THROWN_SPEED * dt, th.by);
+          if ((th.t -= dt) <= 0) {
+            r.thrown = null;
+            npc.flat = false;
+          }
+          break;
+        }
         const s = ROUTED_SPOTS[i];
         npc.input.run = npc.steer(s.x, s.z, 1) > 0.5;
         if (Math.hypot(s.x - npc.feet.x, s.z - npc.feet.z) < 0.1) npc.face(Math.atan2(rock.x - npc.feet.x, rock.z - npc.feet.z), dt);
