@@ -64,7 +64,10 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   lizard's size, and their drawn bodies are kept clear of the lizard's in code.
   Face-offs are bodies, not a mini-game (`scuffle.ts`, the user's ask 2026-12-21: "organic", the
   normal controls, a goal you can see rather than bars). The goal: be up on a rock's top (`onRock`)
-  with its male off it for `HOLD_TIME` (1.5 s); a ring fills while that's so and empties when it
+  with its male off it for his `Temper.hold` (young 1.5 s, seasoned 1.8, old 3.5; `Rivals.holdTime`);
+  each display rock is cut off flat (`mesaOf` in props.ts) with a pale salt crust (`crustOf`) out to
+  `flat` of its radius (young 0.7, seasoned 0.6, old 0.55: the old male's barely fits him), and that
+  crust is exactly what counts as on top (user's ask 2026-12-21: make it obvious). A ring fills while that's so and empties when it
   isn't (`BeachHud.claim`, the only HUD). Bodies touching (`meet`: the closest points of the two
   drawn midlines, `TOUCH`) push along the line between them (`shove`): each pushes with weight
   (`Temper.mass`, scale squared) × push × slope (`uphill`, the higher one up to half again) ×
@@ -75,22 +78,27 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   braced male head on, half again more off balance), with a bounce off a braced heavier one; one
   that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
   `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
-  lizard's input held). F with no algae in reach and a fighting male close in front is a gape
-  (`gape`, the eat pop-up says "to gape"): he hesitates (`Temper.gape`: young 1.2 s, seasoned 0.8,
+  lizard's input held). Caught reared up for his lunge (`gather`, the tell), a male is off balance:
+  that's the moment to lunge into him. F with no algae in reach and a fighting male close in front is a gape
+  (`gape`, the eat pop-up says "to gape"): he hesitates (`Temper.gape`: young 1.2 s, seasoned 0.7,
   old 0.5) and any lunge coming is broken off. Each male's `TEMPERS` (west to east, easiest first):
   the young male rushes (`RUSH_TIME`, a clumsy shove) then falls back to his rock; the seasoned one
-  braces on his top, rears up (the tell, `GATHER_TIME`, a big slow pose) and lunges straight ahead
-  (`LUNGE_TIME`), off balance after (`OFF_TIME`), often off his own top; the old male (mass 3) is a
+  braces on his top, shoulders a lizard up there with him, rears up (the tell, `GATHER_TIME`, a big
+  slow pose) and lunges straight ahead (`LUNGE_TIME`), off balance after (`OFF_TIME`), sometimes off
+  his own top, and climbs straight back; the old male (mass 3) is a
   wall head on, turns slowly, and fights only a lizard on him or up on his rock (`CHASER_ENGAGE`):
-  hanging about below it, after one display he comes off his rock and chases it at a walk (`chase`,
-  `CHASE_PACE`, shouldering it) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
-  passes; he hurries back when the lizard is nearer his rock than he is. So the old rock is won by
-  luring him off and getting back up first, by flanking, or by leading him down onto the bull's sand:
+  hanging about below it, after one display he comes off his rock and chases it at a lumbering run
+  (`chase`, `CHASE_STRIDE` 0.85 of the lizard's: luring him is easy) until it's `CHASE_LOSE` ahead,
+  takes to the water or `CHASE_TIME` passes. Once the lizard doubles back nearer his rock than he is,
+  he races home (`RACE_STRIDE` 1.4, user's ask 2026-12-21: running back past him used to win it),
+  and up on his top beside it he leans in and shoulders it off. So the old rock is won by leading
+  him down onto the bull's sand:
   the bull comes for him from anywhere on his beat (he swims over, `CHARGE_SPEED` 1.3x, then rears
   within `NOTICE`), charges, and routs him when he reaches him. Off his rock's top, any male
-  shoulders his way back up. Scripted players (warm): the young male's rock won in about 5 s; the
-  seasoned one's in 5 to 25 s; the old male can't be shoved off head on, but lured off he loses it in
-  about 13 s. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
+  shoulders his way back up. Scripted players (warm): the young male's rock won in 4 to 12 s; the
+  seasoned one's in about 12 s by a player who stays up top facing him and lunges into his rear-up
+  (pushing and walking alone don't win it in 30 s); the old male can't be shoved off head on nor
+  outrun back to his rock. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
   away for the run. A vacant rock is won the same way, up on its top for `HOLD_TIME`; a male who
   comes back for it and is kept off its top as long gives up (`defended`, a goal), and up there as
   long while the lizard's off it, takes it back. Only the old male's rock (`OLD_ROCK`, the middle,
@@ -150,8 +158,8 @@ about a quarter to a third, too cold to court, so it must bask on the black lava
 35% fullness (`VITALS.beachStartFullness`, and again after going down): a breeding male has fasted
 holding his rock, so it eats the algae on the lava at the waterline (about 100 patches, most in the splash zone and round the tide pools and the reef, so it can graze without standing in the chilling water; hook `algae()`). Up the beach, the cows are
 cover from the bull, their pups the risk. On the lek, only the old male's rock brings a female, and
-he can't be out-displayed or shoved off head on: the lizard lures him off it with his chase and gets
-back up first, or leads him onto the bull's sand. His rock then won and the lizard warm,
+he can't be out-displayed, shoved off head on or outrun back to it: the lizard lures him off it with
+his chase and leads him onto the bull's sand. His rock then won and the lizard warm,
 the female comes over. The objective's hint follows the chain in a few words, like the island's:
 ashore, warm (bask), fed (eat), practise on the young male to the west (the HUD arrow points at his
 rock until a rival is beaten), the seasoned one next, then the old male; claim his rock, court her.

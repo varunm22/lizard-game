@@ -49,10 +49,14 @@ export function fieldZ(x: number): number {
  * nearest where the lizard comes ashore, the seasoned one's next, and the old male's at the east end,
  * on the field's very edge, right above a clear lane down to the bull's sand (between the cows).
  */
+/**
+ * The lek's display rocks. Each is cut off in a flat top out to `flat` of its radius: up on it,
+ * inside that, counts as on top. The young male's is roomiest; the old male's barely fits him.
+ */
 export const DISPLAY_ROCKS = [
-  { x: -2.55, z: 1.15, r: 0.19, top: 0.05, yaw: -2.6 },
-  { x: 1.2, z: 0.6, r: 0.22, top: 0.055, yaw: 3.0 },
-  { x: -0.75, z: 1.65, r: 0.18, top: 0.05, yaw: 2.9 },
+  { x: -2.55, z: 1.15, r: 0.19, top: 0.05, yaw: -2.6, flat: 0.7 },
+  { x: 1.2, z: 0.6, r: 0.22, top: 0.055, yaw: 3.0, flat: 0.55 },
+  { x: -0.75, z: 1.65, r: 0.18, top: 0.05, yaw: 2.9, flat: 0.6 },
 ] as const;
 /** Where a beaten rival goes to sulk, one per rock: out on the edge of the field. */
 export const SULK_SPOTS = [

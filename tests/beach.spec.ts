@@ -265,7 +265,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
     g.pause({ sealions: true });
     // Up onto his vacant rock: claimed, and a female comes over.
     g.teleport(rock.x, rock.z, 0, rock.top + 0.01);
-    steps(2.5);
+    steps(4);
     const claimed = g.rivals().owner[1];
     let female = '';
     for (let i = 0; i < 100 && !g.rivals().females.some((f) => f.state === 'watch'); i++) {
@@ -304,7 +304,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
   expect(errors).toEqual([]);
 });
 
-test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lunge bowls over a lizard standing in its way, a gape makes a male hesitate, the old male can't be shoved off his rock head on but lured off it he loses it, and nothing holds the lizard", async ({ page }) => {
+test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lunge bowls over a lizard standing in its way, a gape makes a male hesitate, the old male can't be shoved off his rock head on nor outrun back to it, and nothing holds the lizard", async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -357,15 +357,16 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.advance(1);
     }
     const headOn = { won: g.rivals().won[1], state: g.rivals().males[1].state };
-    // Lured off it: hanging about below his rock he comes after the lizard; it slips round him back
-    // up onto the top, and holds it with him off it.
+    // Lured off it: hanging about below his rock he comes after the lizard, but when it doubles back
+    // he races it home on his long legs and is up on his top first.
     g.restart();
     g.pause({ rivals: false });
     g.setVitals({ warmth: 0.8, fullness: 0.8 });
     g.teleport(rock.x, rock.z - 0.7, 0);
     let stage = 'wait';
     let f = 0;
-    for (; f < 40 * 60 && !g.rivals().won[1]; f++) {
+    let raced = 0;
+    for (; f < 25 * 60 && !g.rivals().won[1]; f++) {
       const p = g.player();
       const m = g.rivals().males[1];
       const near = Math.hypot(m.x - p.x, m.z - p.z);
@@ -376,6 +377,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
         if (near > 0.7) stage = 'back';
       } else if (stage === 'back') {
         input = { move: { x: steer(rock.x, rock.z), y: 1 }, run: Math.hypot(rock.x - p.x, rock.z - p.z) > 0.15 };
+        if (m.state === 'return') raced++;
         if (g.rivals().claiming) stage = 'hold';
       } else if (stage === 'hold') {
         input = { move: { x: steer(m.x, m.z), y: near < 0.2 ? 1 : 0 }, run: false };
@@ -384,7 +386,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.setInput(input as never, 1);
       g.advance(1);
     }
-    return { knock, bowled, away, gape, headOn, lured: { won: g.rivals().won[1], beaten: g.rivals().oldBeaten, s: f / 60 }, run: g.run() };
+    return { knock, bowled, away, gape, headOn, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
   });
   expect(r.knock).toBeGreaterThan(0.1);
   expect(r.bowled).toBeGreaterThan(0);
@@ -392,7 +394,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
   expect(r.gape.gapes).toBe(1);
   expect(r.gape.hesitate).toBeGreaterThan(0);
   expect(r.headOn.won).toBe(false);
-  expect(r.lured).toMatchObject({ won: true, beaten: true });
+  expect(r.lured).toEqual({ won: false, raced: true, onTop: true });
   expect(errors).toEqual([]);
 });
 

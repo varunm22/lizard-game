@@ -86,12 +86,14 @@ export interface Temper {
   tactic: 'rush' | 'lunge' | 'wall';
   /** A gape (F) at him makes him hesitate this long (s). */
   gape: number;
+  /** His rock is won by being up on its top, him off it, this long (s); his retaking it, the same. */
+  hold: number;
 }
 
 export const TEMPERS = {
-  young: { mass: 1, brace: 0.15, push: 1.1, turn: 3, tactic: 'rush', gape: 1.2 },
-  seasoned: { mass: 1.69, brace: 0.75, push: 0.8, turn: 2, tactic: 'lunge', gape: 0.8 },
-  old: { mass: 3.06, brace: 1.1, push: 0.7, turn: 0.8, tactic: 'wall', gape: 0.5 },
+  young: { mass: 1, brace: 0.15, push: 1.1, turn: 3, tactic: 'rush', gape: 1.2, hold: 1.5 },
+  seasoned: { mass: 1.69, brace: 0.8, push: 0.9, turn: 2.4, tactic: 'lunge', gape: 0.7, hold: 1.8 },
+  old: { mass: 3.06, brace: 1.2, push: 1.0, turn: 0.8, tactic: 'wall', gape: 0.5, hold: 3.5 },
 } as const satisfies Record<string, Temper>;
 
 /** At strength 1 over the other's, the weaker is slid back this fast (m/s). */

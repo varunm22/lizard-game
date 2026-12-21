@@ -104,11 +104,11 @@ export class BeachRun {
     const old = r.rivals[OLD_ROCK];
     if (old.state === 'routed') return { text, done: false, hint: 'His rock is free. Get up on top.' };
     if (r.claiming) return { text, done: false, hint: 'Stay up there.' };
-    if (old.state === 'chase') return { text, done: false, hint: 'His rock is empty behind him.' };
+    if (old.state === 'chase') return { text, done: false, hint: "Lead him onto the bull's sand." };
     if (cold) return { text, done: false, hint: 'Too cold to fight. Bask on black lava.' };
     if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: 'Hungry. Eat algae (F) first.' };
     if (r.shoveWins === 0) return { text, done: false, hint: 'Try the young male first, to the west. Get on top of his rock.' };
-    return { text, done: false, hint: "Get on top of the old male's rock, with him off it." };
+    return { text, done: false, hint: "Too big to shove. Draw him off his rock, to the bull." };
   }
 
   /** Its input is held: down. (A face-off never holds it: it can walk off any time.) */

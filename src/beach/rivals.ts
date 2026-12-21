@@ -95,7 +95,7 @@ const REST_TIME = 1.0;
 /** The seasoned male's tell, his lunge, and how long he's off balance after (s); between lunges he waits one of these in turn (s). */
 const GATHER_TIME = 0.8;
 const LUNGE_TIME = 0.25;
-const OFF_TIME = 1.0;
+const OFF_TIME = 0.9;
 const WAITS = [1.6, 2.4, 2.0];
 /** A lunge starts only with the lizard within this (m, skin to skin) ahead. */
 const LUNGE_FROM = 0.06;
@@ -112,6 +112,12 @@ export const OLD_ROCK = 1;
 const CHASE_PACE = 1;
 export const CHASE_LOSE = 1.0;
 const CHASE_TIME = 30;
+/**
+ * The old male's pace over the lizard's: chasing it at a run (a running lizard gets away), and
+ * racing back to his rock when it's nearer it than he is (his stride is longer: he's quick to get back).
+ */
+const CHASE_STRIDE = 0.85;
+const RACE_STRIDE = 1.4;
 /** Charged off the bull's beach, a male flees here (out past the females) and stays away. */
 const ROUTED_SPOTS = [
   { x: -4.6, z: 4.4 },
@@ -566,6 +572,8 @@ export class Rivals {
     const toLizard = Math.hypot(pf.x - npc.feet.x, pf.z - npc.feet.z);
     const lizardToRock = Math.hypot(pf.x - rock.x, pf.z - rock.z);
     const atLizard = Math.atan2(pf.x - npc.feet.x, pf.z - npc.feet.z);
+    // His full pace, but for the old male's long stride chasing or racing back (below).
+    npc.body.speedScale = 1;
     switch (r.state) {
       case 'hold':
         if (npc.steer(rock.x, rock.z, 0.4) < 0.05) npc.face(rock.yaw + 0.4 * Math.sin(r.timer * 0.2), dt);
@@ -607,10 +615,16 @@ export class Rivals {
           npc.input.move.x = npc.input.move.y = 0;
           npc.pose = 'off';
         } else {
+          // At a lumbering run: a running lizard draws away from him.
           npc.steer(pf.x, pf.z, CHASE_PACE);
+          npc.input.run = toLizard > ENGAGE * 0.5;
+          npc.body.speedScale = CHASE_STRIDE;
           npc.pose = toLizard < ENGAGE ? 'lunge' : null;
         }
-        if (!free || toLizard > CHASE_LOSE || r.timer > CHASE_TIME) {
+        // Lost it, or it's doubling back to his rock ahead of him: back he goes (racing, see 'return').
+        const doubling = lizardToRock < Math.hypot(npc.feet.x - rock.x, npc.feet.z - rock.z) - 0.05;
+        if (!free || toLizard > CHASE_LOSE || r.timer > CHASE_TIME || doubling) {
+          npc.input.run = false;
           r.state = 'return';
           r.timer = 0;
           npc.pose = null;
@@ -654,7 +668,11 @@ export class Rivals {
         break;
       case 'return': {
         // The lizard nearer his rock than he is: he hurries back.
-        const d = npc.steer(rock.x, rock.z, lizardToRock < Math.hypot(npc.feet.x - rock.x, npc.feet.z - rock.z) ? 1 : 0.5);
+        const behind = lizardToRock < Math.hypot(npc.feet.x - rock.x, npc.feet.z - rock.z);
+        const d = npc.steer(rock.x, rock.z, behind ? 1 : 0.5);
+        // The old male races back for it on his long legs.
+        npc.input.run = r.chaser && behind && d > 0.1;
+        if (npc.input.run) npc.body.speedScale = RACE_STRIDE;
         if (this.owner[r.rock] === 'player') {
           if (free && Math.hypot(npc.feet.x - rock.x, npc.feet.z - rock.z) < WARN * 0.8) {
             r.challenging = true;
@@ -664,6 +682,7 @@ export class Rivals {
           // Back on his rock, unclaimed: his again.
           if (this.owner[r.rock] === null) this.owner[r.rock] = i;
           if (this.claiming?.rock === r.rock) this.claiming = null;
+          npc.input.run = false;
           r.state = 'hold';
           r.timer = 0;
         }
@@ -673,6 +692,7 @@ export class Rivals {
   }
 
   private warn(r: Rival) {
+    r.npc.input.run = false;
     r.state = 'warn';
     r.timer = 0;
     r.sinceDisplay = DISPLAY_GAP;
@@ -698,7 +718,7 @@ export class Rivals {
     const gap = this.gapTo(r);
     // Back up onto his rock's top when he's off it (shouldering past the lizard if it's in the way).
     const holdRock = () => {
-      if (toRock > rock.r * 0.5) npc.steer(rock.x, rock.z, t.tactic === 'rush' ? 0.6 : 0.4);
+      if (toRock > rock.r * 0.5) npc.steer(rock.x, rock.z, t.tactic === 'lunge' ? 0.6 : 0.4);
       else npc.face(atLizard, dt, t.turn);
     };
     r.phaseT += dt;
@@ -752,9 +772,11 @@ export class Rivals {
       }
       return;
     }
-    // A wall: braced, turning slowly to face it, shouldering back on.
+    // A wall: braced, turning slowly to face it, shouldering back on; with it up on his top beside
+    // him, he leans into it, step by step, to shoulder it off.
     npc.pose = 'brace';
     holdRock();
+    if (toRock <= rock.r * 0.5 && this.onRock(r.rock, pf) && this.facing(npc.feet, pf.x, pf.z, 0.6, npc.body.yaw)) npc.steer(pf.x, pf.z, 0.3);
   }
 
   /** How hard rival `r` pushes on, and braces, right now (before facing, slope and weight). */
@@ -767,8 +789,10 @@ export class Rivals {
     if (r.state !== 'warn') return { push: 0, brace: t.brace * 0.5 };
     if (r.phase === 'rush') return { push: t.push * 1.2, brace: 0 };
     if (r.phase === 'lunge') return { push: t.push * 1.8, brace: 0 };
-    // A wall shoulders on; any of them off his rock's top shoulders his way back up.
+    // A wall shoulders on; any of them off his rock's top shoulders his way back up; the seasoned
+    // male shoulders a lizard up on his rock too.
     if (t.tactic === 'wall' || !r.wasOn) return { push: t.push, brace: t.brace };
+    if (t.tactic === 'lunge' && this.onRock(r.rock, this.suitor.player.position)) return { push: t.push * 0.8, brace: t.brace };
     return { push: 0, brace: t.brace };
   }
 
@@ -835,7 +859,8 @@ export class Rivals {
       const him: Side = { push: his.push, brace: his.brace, mass: r.temper.mass, k: uphill(-dy), faces: m.bFaces };
       // The lizard's lunge landing on him.
       if (lunging && !lungeLanded && m.gap < LUNGE_REACH && m.aFaces > 0.5) {
-        const hit = butt(lizard, { ...him, offBalance: r.tumble > 0 || (r.phase === 'off' && r.state === 'warn') || r.hesitate > 0 });
+        // Reared up for his lunge (the tell), he's caught off balance too: that's the moment to hit him.
+        const hit = butt(lizard, { ...him, offBalance: r.tumble > 0 || ((r.phase === 'off' || r.phase === 'gather') && r.state === 'warn') || r.hesitate > 0 });
         r.knockX -= m.nx * hit.knock;
         r.knockZ -= m.nz * hit.knock;
         this.knockX += m.nx * hit.bounce;
@@ -927,14 +952,14 @@ export class Rivals {
       const hisOn = !!ch && this.onRock(held, ch.npc.feet);
       if (ch && on === held && !hisOn && free) {
         if (this.claiming?.rock !== held) this.claiming = { rock: held, t: 0 };
-        if ((this.claiming.t += dt) >= HOLD_TIME) {
+        if ((this.claiming.t += dt) >= this.holdTime(held)) {
           this.claiming = null;
           this.beaten(ch);
         }
       } else this.claiming = null;
       // Him up there and the lizard not: he's taking it back.
       this.retake = ch && hisOn && on !== held ? this.retake + dt : 0;
-      if (ch && this.retake >= HOLD_TIME) {
+      if (ch && this.retake >= this.holdTime(held)) {
         this.retake = 0;
         this.owner[held] = this.rivals.indexOf(ch);
         ch.challenging = false;
@@ -960,7 +985,7 @@ export class Rivals {
     const contested = !!r && this.onRock(on, r.npc.feet);
     if (this.claiming?.rock !== on) this.claiming = { rock: on, t: 0 };
     this.claiming.t = contested ? Math.max(0, this.claiming.t - 2 * dt) : this.claiming.t + dt;
-    if (this.claiming.t < HOLD_TIME) return;
+    if (this.claiming.t < this.holdTime(on)) return;
     this.claiming = null;
     if (r) {
       this.shoveWins++;
@@ -983,10 +1008,16 @@ export class Rivals {
     this.onEvent?.('claimed', on);
   }
 
+  /** How long (s) up on display rock i's top, its male off it, wins it: longer for the bigger males. */
+  holdTime(i: number) {
+    return this.rivals.find((r) => r.rock === i)?.temper.hold ?? HOLD_TIME;
+  }
+
   /** Whether (feet) is up on display rock i. */
   onRock(i: number, pf: THREE.Vector3) {
     const d = DISPLAY_ROCKS[i];
-    return Math.hypot(pf.x - d.x, pf.z - d.z) < d.r * 0.9 && pf.y > terrainHeight(d.x, d.z) + d.top * 0.5;
+    // On its flat top: within its rim (a little give for the feet) and up at its height.
+    return Math.hypot(pf.x - d.x, pf.z - d.z) < d.r * d.flat + 0.01 && pf.y > terrainHeight(d.x, d.z) + d.top * 0.7;
   }
 
   private stepFemales(dt: number, pf: THREE.Vector3) {

@@ -46,7 +46,7 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { displayNod, displayRear, HOLD_TIME, OLD_ROCK, Rivals, RIVALS } from './rivals';
+import { displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
@@ -235,7 +235,7 @@ export async function beach() {
       claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
-      chase: ['He comes after you!', 'His rock is empty behind him.'],
+      chase: ['He comes after you!', "Lead him onto the bull's sand."],
       routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
       lostRock: ['Rock lost', 'He was up on it and you were not.'],
       chosen: ['', ''],
@@ -346,7 +346,7 @@ export async function beach() {
     markers.update(frameDt, camera.position);
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);
-    beachHud.claim(rivals.claiming && rivals.claiming.t / HOLD_TIME);
+    beachHud.claim(rivals.claiming && rivals.claiming.t / rivals.holdTime(rivals.claiming.rock));
     if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
       messageLeft = null;
       if (run.state === 'running' || run.state === 'ready') hud.message(null);
