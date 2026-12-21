@@ -118,6 +118,8 @@ const CHASE_TIME = 30;
  */
 const CHASE_STRIDE = 0.85;
 const RACE_STRIDE = 1.4;
+/** A male this near the lizard (m, skin to skin) on his rock's flank is fighting it for the top: its claim doesn't count. */
+const PRESS_GAP = 0.012;
 /** Charged off the bull's beach, a male flees here (out past the females) and stays away. */
 const ROUTED_SPOTS = [
   { x: -4.6, z: 4.4 },
@@ -717,8 +719,17 @@ export class Rivals {
     const toRock = Math.hypot(npc.feet.x - rock.x, npc.feet.z - rock.z);
     const gap = this.gapTo(r);
     // Back up onto his rock's top when he's off it (shouldering past the lizard if it's in the way).
+    // With the lizard up on his top, he goes straight at it (not round it for the middle), and the
+    // old male hurries.
+    const takenUp = this.onRock(r.rock, pf);
     const holdRock = () => {
-      if (toRock > rock.r * 0.5) npc.steer(rock.x, rock.z, t.tactic === 'lunge' ? 0.6 : 0.4);
+      if (takenUp && toRock > rock.r * 0.5) {
+        npc.steer(pf.x, pf.z, r.chaser ? 1 : 0.6);
+        if (r.chaser && gap > 0.03) {
+          npc.input.run = true;
+          npc.body.speedScale = RACE_STRIDE;
+        }
+      } else if (toRock > rock.r * 0.5) npc.steer(rock.x, rock.z, t.tactic === 'lunge' ? 0.6 : 0.4);
       else npc.face(atLizard, dt, t.turn);
     };
     r.phaseT += dt;
@@ -776,7 +787,7 @@ export class Rivals {
     // him, he leans into it, step by step, to shoulder it off.
     npc.pose = 'brace';
     holdRock();
-    if (toRock <= rock.r * 0.5 && this.onRock(r.rock, pf) && this.facing(npc.feet, pf.x, pf.z, 0.6, npc.body.yaw)) npc.steer(pf.x, pf.z, 0.3);
+    if (toRock <= rock.r * 0.5 && takenUp && this.facing(npc.feet, pf.x, pf.z, 0.6, npc.body.yaw)) npc.steer(pf.x, pf.z, 0.3);
   }
 
   /** How hard rival `r` pushes on, and braces, right now (before facing, slope and weight). */
@@ -950,7 +961,7 @@ export class Rivals {
     if (held >= 0) {
       const ch = this.rivals.find((r) => r.rock === held && r.challenging);
       const hisOn = !!ch && this.onRock(held, ch.npc.feet);
-      if (ch && on === held && !hisOn && free) {
+      if (ch && on === held && !hisOn && !this.pressing(ch) && free) {
         if (this.claiming?.rock !== held) this.claiming = { rock: held, t: 0 };
         if ((this.claiming.t += dt) >= this.holdTime(held)) {
           this.claiming = null;
@@ -981,8 +992,9 @@ export class Rivals {
     }
     const o = this.owner[on];
     const r = typeof o === 'number' ? this.rivals[o] : null;
-    // Its male up there too: no count, and what there was runs down fast.
-    const contested = !!r && this.onRock(on, r.npc.feet);
+    // Its male up there too, or up against the lizard on his rock's flank, fighting for it: no
+    // count, and what there was runs down fast.
+    const contested = !!r && (this.onRock(on, r.npc.feet) || this.pressing(r));
     if (this.claiming?.rock !== on) this.claiming = { rock: on, t: 0 };
     this.claiming.t = contested ? Math.max(0, this.claiming.t - 2 * dt) : this.claiming.t + dt;
     if (this.claiming.t < this.holdTime(on)) return;
@@ -1011,6 +1023,14 @@ export class Rivals {
   /** How long (s) up on display rock i's top, its male off it, wins it: longer for the bigger males. */
   holdTime(i: number) {
     return this.rivals.find((r) => r.rock === i)?.temper.hold ?? HOLD_TIME;
+  }
+
+  /** Whether rival r is up against the lizard (touching it) on his rock's flank (not the young male: his rushes are all contact). */
+  private pressing(r: Rival) {
+    if (r.tumble > 0 || r.state === 'routed' || r.state === 'retreat' || r.temper.tactic === 'rush') return false;
+    const d = DISPLAY_ROCKS[r.rock];
+    const f = r.npc.feet;
+    return Math.hypot(f.x - d.x, f.z - d.z) < d.r && f.y > terrainHeight(d.x, d.z) + d.top * 0.3 && this.gapTo(r) < PRESS_GAP;
   }
 
   /** Whether (feet) is up on display rock i. */

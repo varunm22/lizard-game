@@ -357,6 +357,16 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.advance(1);
     }
     const headOn = { won: g.rivals().won[1], state: g.rivals().males[1].state };
+    // Up on his top while he's off it: he comes straight at the lizard and shoves it off, and while
+    // he's up against it on his rock's flank its count doesn't run.
+    g.restart();
+    g.pause({ rivals: false });
+    g.setVitals({ warmth: 0.8, fullness: 0.8 });
+    g.placeRival(1, rock.x + 0.4, rock.z + 0.1, 0);
+    g.teleport(rock.x, rock.z, 0, rock.top + 0.01);
+    g.setInput({ move: { x: 0, y: 0 } }, 6 * 60);
+    g.advance(6 * 60);
+    const upFirst = g.rivals().won[1];
     // Lured off it: hanging about below his rock he comes after the lizard, but when it doubles back
     // he races it home on his long legs and is up on his top first.
     g.restart();
@@ -386,7 +396,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.setInput(input as never, 1);
       g.advance(1);
     }
-    return { knock, bowled, away, gape, headOn, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
+    return { knock, bowled, away, gape, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
   });
   expect(r.knock).toBeGreaterThan(0.1);
   expect(r.bowled).toBeGreaterThan(0);
@@ -394,6 +404,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
   expect(r.gape.gapes).toBe(1);
   expect(r.gape.hesitate).toBeGreaterThan(0);
   expect(r.headOn.won).toBe(false);
+  expect(r.upFirst).toBe(false);
   expect(r.lured).toEqual({ won: false, raced: true, onTop: true });
   expect(errors).toEqual([]);
 });
