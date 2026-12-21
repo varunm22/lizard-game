@@ -654,21 +654,27 @@ export interface BeachTestHooks
   bullBones(): Record<string, { x: number; y: number; z: number }>;
   /** Stand the bull at (x, z) facing `yaw`, on his beat or charging. */
   placeBull(x: number, z: number, yaw: number, state?: 'patrol' | 'charge'): void;
-  /** The rival males (state, rock, where, displays answered), who holds each rock, the match, the females and the counts. */
+  /**
+   * The rival males (state, rock, where, displays answered; fighting: his phase, stance, up on his
+   * rock's top or not, tumbling or hesitating (s left), knocked back how fast, m/s), who holds each
+   * rock, the females and the counts.
+   */
   rivals(): {
-    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean }[];
+    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean; phase: string; pose: string | null; onTop: boolean; tumble: number; hesitate: number; knock: number }[];
     owner: (number | 'player' | null)[];
-    /** The bout under way: its push (m), his phase and time into it (s), both their wind, and the butts so far. */
-    match: { rival: number; push: number; best: number; phase: 'ease' | 'gather' | 'surge' | 'crouch' | 'lunge'; t: number; wind: number; his: number; hits: { counter: number; butt: number; clash: number; dodge: number; slam: number } } | null;
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
     /** Displays answered (warm), and each rock claimed at some point this run. */
     displaysAnswered: number;
     won: boolean[];
     shoveWins: number;
-    /** The old male beaten head to head (he has quit the lek). */
+    /** The old male beaten off his rock (he has quit the lek). */
     oldBeaten: boolean;
-    shoveLosses: number;
+    /** Males knocked off their rock's top by a lunge; times the lizard has been bowled over, and how long it's still down (s); gapes that worked. */
+    knockOffs: number;
+    tumbles: number;
+    tumble: number;
+    gapes: number;
     claims: number;
     defended: number;
     courtship: number;

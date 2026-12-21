@@ -58,44 +58,45 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   (`Rivals.playerDisplayT`, mirroring his level) from `ANSWER_AFTER` into his display; held still to
   the end it's an exchange, any movement first just cuts it short (nothing counted, no message). An
   exchange escalates his display and counts for the goal (`displaysAnswered`) but never makes him back
-  down: every male takes a bout (the user's ask 2026-12-20). Beaten, he slinks off flat (`Npc.flat`, head
+  down (the user's ask 2026-12-20). Beaten, he slinks off flat (`Npc.flat`, head
   low) to sulk for `SULK` s, then comes back. The males are drawn at `scale` (young 1, seasoned 1.3, old
-  1.75: the user asked for the bigger ones disproportionately big); their bodies stay the lizard's
-  size, and head to head they stand `contactWith(scale)` apart. Walking on into him, facing him, within `contactWith` starts
-  a head-butting bout (`bout.ts`, the user's asks 2026-12-19: a fight that takes practice, "video gamey"
-  over realism, with big slow tells): head to head, both moved by `carry` (the lizard's forward step goes
-  into the bout instead; A and D are sidesteps, not turns). He eases off a varying while, then gives one
-  of two tells for `tell` s (young 0.9, seasoned 0.75, old 0.6), each pose eased in slowly (`BOUT_RATE`)
-  and snapped out of: he rears up (head thrown right up, chest high, `BOUT_NOD`/`BOUT_REAR`) and
-  surges, or crouches (head and chest pressed low, `lunge` of the time) and lunges. The answers: butt
-  (Shift) as he rears, a counter, which blunts the surge (`BLUNT`) and knocks him back `COUNTER`;
-  sidestep (A/D, from `DODGE_FROM` into the crouch) a lunge, and he overshoots and stumbles (`STUMBLE`,
-  wind). A butt into a surge or crouch is a clash, a lunge taken head-on a slam: thrown back and
-  dazed (`DAZE`). A butt as he eases is a small push (`BUTT`). Walking on holds on (braces against a
-  surge, pushes as he eases). Both have wind: the lizard's starts from fullness (`startWind`), drains
-  bracing and butting, comes back while he eases; its push is `vigour(warmth)` times its wind; his
-  surge weakens as his wind goes. Winning drives him back away from the lizard; the bout is lost
-  pushed `LOSE` back from the furthest it got him (`best`). A small box (`BeachHud.shove`) shows the bar,
-  both winds and the keys; the cue word floats over his head (BUTT!, DODGE!, then Counter!/Dodged!/
-  Clash!/Slammed!). `BOUT_PROFILES` make the males a ladder, laid out west to east from where the
-  lizard comes ashore: the young male (out-pushed just holding on), the seasoned one (needs the reads),
-  then the old male. The old male (`win` Infinity, `knock` 6) can't be beaten outright: he squares
-  up with his back to the beach (the lizard set above him, axis north), and each counter or dodge
-  drives him a big step down off his rock, which sits on the field's edge above a clear lane between
-  the cows, toward the bull's sand. On the sand the bull comes for him from anywhere on his beat (he
-  swims over, `CHARGE_SPEED` 1.3x, then rears within `NOTICE`), charges, and routs him when he reaches him. Tuned with
-  scripted players: reading 80% of tells right, warm and fed, drives him down in about 11 s, 3 times
-  in 4; cold or hungry it's slower and fails more. Pushed back the lizard is butted off (`bump`); and not pushing on for
-  `YIELD_TIME` or turning `YIELD_TURN` off him is giving in (event `'yielded'`, a loss, his rock his).
-  A male touching a lizard that isn't pushing back (it stood still, or he caught it up) butts it
-  aside (`contact`, `bump`), never a match. After one display he comes off his rock and chases the lizard at a
-  walk (`chase`, `CHASE_PACE`) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
-  passes. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
-  away for the run. Standing on a vacant rock for `CLAIM_TIME` claims it; seeing off the male who
-  comes back for it counts as `defended` (a goal). Only the old male's rock (`OLD_ROCK`, the middle,
+  1.75: the user asked for the bigger ones disproportionately big); their physics bodies stay the
+  lizard's size, and their drawn bodies are kept clear of the lizard's in code.
+  Face-offs are bodies, not a mini-game (`scuffle.ts`, the user's ask 2026-12-21: "organic", the
+  normal controls, a goal you can see rather than bars). The goal: be up on a rock's top (`onRock`)
+  with its male off it for `HOLD_TIME` (1.5 s); a ring fills while that's so and empties when it
+  isn't (`BeachHud.claim`, the only HUD). Bodies touching (`meet`: the closest points of the two
+  drawn midlines, `TOUCH`) push along the line between them (`shove`): each pushes with weight
+  (`Temper.mass`, scale squared) × push × slope (`uphill`, the higher one up to half again) ×
+  facing; the winner's surplus must beat the loser's brace, and slides it back (`SHOVE_SPEED`)
+  through the real world (`PlayerController.shove`), off ledges and down slopes. The lizard pushes
+  walking forward into him (× `vigour(warmth)`), and braces standing (`LIZARD_BRACE`). A lunge
+  (Shift, `LUNGE_WINDOW`) that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
+  braced male head on, half again more off balance), with a bounce off a braced heavier one; one
+  that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
+  `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
+  lizard's input held). F with no algae in reach and a fighting male close in front is a gape
+  (`gape`, the eat pop-up says "to gape"): he hesitates (`Temper.gape`: young 1.2 s, seasoned 0.8,
+  old 0.5) and any lunge coming is broken off. Each male's `TEMPERS` (west to east, easiest first):
+  the young male rushes (`RUSH_TIME`, a clumsy shove) then falls back to his rock; the seasoned one
+  braces on his top, rears up (the tell, `GATHER_TIME`, a big slow pose) and lunges straight ahead
+  (`LUNGE_TIME`), off balance after (`OFF_TIME`), often off his own top; the old male (mass 3) is a
+  wall head on, turns slowly, and fights only a lizard on him or up on his rock (`CHASER_ENGAGE`):
+  hanging about below it, after one display he comes off his rock and chases it at a walk (`chase`,
+  `CHASE_PACE`, shouldering it) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
+  passes; he hurries back when the lizard is nearer his rock than he is. So the old rock is won by
+  luring him off and getting back up first, by flanking, or by leading him down onto the bull's sand:
+  the bull comes for him from anywhere on his beat (he swims over, `CHARGE_SPEED` 1.3x, then rears
+  within `NOTICE`), charges, and routs him when he reaches him. Off his rock's top, any male
+  shoulders his way back up. Scripted players (warm): the young male's rock won in about 5 s; the
+  seasoned one's in 5 to 25 s; the old male can't be shoved off head on, but lured off he loses it in
+  about 13 s. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
+  away for the run. A vacant rock is won the same way, up on its top for `HOLD_TIME`; a male who
+  comes back for it and is kept off its top as long gives up (`defended`, a goal), and up there as
+  long while the lizard's off it, takes it back. Only the old male's rock (`OLD_ROCK`, the middle,
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
-  the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the shove
-  is weak (`vigour`, down to 0.4).
+  the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
+  and lunge are weak (`vigour`, down to 0.4).
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its
@@ -149,8 +150,8 @@ about a quarter to a third, too cold to court, so it must bask on the black lava
 35% fullness (`VITALS.beachStartFullness`, and again after going down): a breeding male has fasted
 holding his rock, so it eats the algae on the lava at the waterline (about 100 patches, most in the splash zone and round the tide pools and the reef, so it can graze without standing in the chilling water; hook `algae()`). Up the beach, the cows are
 cover from the bull, their pups the risk. On the lek, only the old male's rock brings a female, and
-he can't be out-displayed: the lizard drives him down onto the bull's sand in a bout (or still lures
-him there with his chase), and the bull charges him off. His rock then claimed and the lizard warm,
+he can't be out-displayed or shoved off head on: the lizard lures him off it with his chase and gets
+back up first, or leads him onto the bull's sand. His rock then won and the lizard warm,
 the female comes over. The objective's hint follows the chain in a few words, like the island's:
 ashore, warm (bask), fed (eat), practise on the young male to the west (the HUD arrow points at his
 rock until a rival is beaten), the seasoned one next, then the old male; claim his rock, court her.
@@ -162,7 +163,7 @@ waterline on the lava. Down, it comes back where it first came ashore (or on the
 did), with the rivals and female reset. Goals (7, `GOAL_COUNT`; side goals only. `chosen` is the objective,
 and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore and claiming a rock
 are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals): dodge the bull, a pup's
-nudge, guard a penguin's egg from a crab, bring a cormorant seaweed, out-display a rival, win a shove, see off a
+nudge, guard a penguin's egg from a crab, bring a cormorant seaweed, bob back at a rival's display, knock a rival off his rock's top (`knockOffs`), see off a
 challenger.
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)

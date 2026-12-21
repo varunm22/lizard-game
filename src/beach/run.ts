@@ -76,7 +76,7 @@ export class BeachRun {
       { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
       { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
       { id: 'display', label: "Bob back at a rival's display", met: () => rivals.displaysAnswered > 0 },
-      { id: 'shove', label: 'Win a head-butting bout', met: () => rivals.shoveWins > 0 },
+      { id: 'shove', label: "Knock a rival off his rock's top", met: () => rivals.knockOffs > 0 },
       { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },
     ];
     this.goals = new Goals(specs);
@@ -102,18 +102,16 @@ export class BeachRun {
       return { text, done: false, hint: f?.state === 'watch' ? 'Face her and hold still.' : 'A female is coming. Face her and hold still.' };
     }
     const old = r.rivals[OLD_ROCK];
-    if (old.state === 'routed') return { text, done: false, hint: 'His rock is free. Stand on it.' };
-    if (r.match?.rival === old) return { text, done: false, hint: "Drive him down onto the bull's sand." };
-    if (r.match) return { text, done: false, hint: 'Rears up: Shift. Crouches: A/D.' };
-    if (old.state === 'chase') return { text, done: false, hint: 'Turn and butt heads with him.' };
+    if (old.state === 'routed') return { text, done: false, hint: 'His rock is free. Get up on top.' };
+    if (r.claiming) return { text, done: false, hint: 'Stay up there.' };
+    if (old.state === 'chase') return { text, done: false, hint: 'His rock is empty behind him.' };
     if (cold) return { text, done: false, hint: 'Too cold to fight. Bask on black lava.' };
     if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: 'Hungry. Eat algae (F) first.' };
-    if (r.shoveWins === 0) return { text, done: false, hint: 'Practise on the young male, to the west.' };
-    if (r.shoveWins === 1 && r.rivals[2].state !== 'retreat' && r.rivals[2].state !== 'sulk') return { text, done: false, hint: 'Next, the seasoned male. Or try the old one.' };
-    return { text, done: false, hint: "Butt heads with the old male. Drive him onto the bull's sand." };
+    if (r.shoveWins === 0) return { text, done: false, hint: 'Try the young male first, to the west. Get on top of his rock.' };
+    return { text, done: false, hint: "Get on top of the old male's rock, with him off it." };
   }
 
-  /** Its input is held: down. (A shoving match never holds it: it can back off any time.) */
+  /** Its input is held: down. (A face-off never holds it: it can walk off any time.) */
   get held() {
     return this.wounds.down;
   }

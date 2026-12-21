@@ -4,7 +4,7 @@ import { screenshot } from './helpers/screenshot';
 
 /**
  * The sea lion beach (`?level=beach`): the ground, the bull's warning and charge, a pup's nudge, the
- * rival males' displays and shoving matches, claiming and holding a display rock, and the female.
+ * rival males' displays, face-offs body to body, winning and holding a display rock, and the female.
  */
 
 test('the beach loads: the reef start, the sea lions, the lek and its males, the seabirds', async ({ page }) => {
@@ -145,7 +145,7 @@ test('a curious pup comes over and nudges the lizard, then goes back to its moth
   expect(errors).toEqual([]);
 });
 
-test("standing its ground facing the young male, the lizard bobs back (moving off cuts it short, counting nothing), but bobbing never beats him: it takes a bout; a vacant rock is claimed and glows for good; seeing off his challenge is a goal, but no female comes to his rock", async ({ page }) => {
+test("standing its ground facing the young male, the lizard bobs back (moving off cuts it short, counting nothing), but bobbing never beats him; up on his rock's top with him off it, it wins the rock, which glows for good; keeping him off it when he comes back is a goal, but no female comes to his rock", async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -153,14 +153,25 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
       if (input) g.setInput(input, Math.round(s * 60));
       g.advance(Math.round(s * 60));
     };
-    // Just in front of him, facing him, walking on in and holding on (he's the easy one) till it's over.
-    const bout = () => {
-      const m = g.rivals().males[0];
-      g.teleport(m.x + 0.17 * Math.sin(m.yaw), m.z + 0.17 * Math.cos(m.yaw), m.yaw + Math.PI);
-      for (let k = 0; k < 60 && !g.rivals().match; k++) steps(0.1, { move: { x: 0, y: 0.6 } });
-      const began = !!g.rivals().match;
-      for (let k = 0; k < 300 && g.rivals().match; k++) steps(0.1, { move: { x: 0, y: 1 } });
-      return began;
+    // Up onto his rock's top and staying there (he's the easy one): walking for its middle; up there,
+    // facing him, and pushing back only when he's on it. Until `done`, or `s` seconds.
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const takeTop = (done: () => boolean, s = 20) => {
+      const rk = g.displayRocks()[0];
+      for (let f = 0; f < s * 60 && !done(); f++) {
+        const pl = g.player();
+        const m = g.rivals().males[0];
+        const near = Math.hypot(m.x - pl.x, m.z - pl.z);
+        let turn = wrap(Math.atan2(rk.x - pl.x, rk.z - pl.z) - pl.yaw);
+        let y = 1;
+        if (g.rivals().claiming) {
+          turn = wrap(Math.atan2(m.x - pl.x, m.z - pl.z) - pl.yaw);
+          y = near < 0.16 && Math.abs(turn) < 0.6 ? 1 : 0;
+        }
+        g.setInput({ move: { x: Math.max(-1, Math.min(1, -turn * 2.5)), y } }, 1);
+        g.advance(1);
+      }
+      return done();
     };
     // The clock runs once it has moved.
     steps(0.2, { move: { x: 0, y: 0.3 } });
@@ -182,21 +193,23 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
       level = Math.max(level, g.rivals().males[0].level);
     }
     const stood = { state: g.rivals().males[0].state, exchanges: g.rivals().males[0].exchanges, owner: g.rivals().owner[0], level, answered: g.rivals().displaysAnswered };
-    const won = bout();
+    // Bobbing never wins it: he's still there, on his rock.
+    // Up on its top, him off it (his rush carries him off), for a moment and a half: the rock is won.
+    g.teleport(stand.x, stand.z, toward(stand.x, stand.z));
+    let ring = 0;
+    const won = takeTop(() => {
+      ring = Math.max(ring, g.rivals().claiming?.t ?? 0);
+      return g.rivals().won[0];
+    });
     const beaten = { state: g.rivals().males[0].state, owner: g.rivals().owner[0], wins: g.rivals().shoveWins, flat: g.rivals().males[0].flat };
-    // Up onto the vacant rock: claimed after a moment.
-    g.teleport(rock.x, rock.z, 0, rock.top + 0.01);
-    steps(1);
-    const early = g.rivals().owner[0];
-    steps(1.5);
     const claimed = { owner: g.rivals().owner[0], won: g.rivals().won };
-    // He comes back for it; seen off again in a bout, that's defending it.
+    // He comes back for it; kept off its top as long, he gives up: that's defending it.
     g.rivalTo(0, 'return');
     for (let i = 0; i < 200 && g.rivals().males[0].state !== 'warn'; i++) steps(0.1);
-    bout();
+    takeTop(() => g.rivals().defended > 0, 25);
     const defended = g.rivals().defended;
     steps(2);
-    return { bobbing, flinch, stood, won, beaten, early, claimed, defended, rivals: g.rivals(), run: g.run() };
+    return { bobbing, flinch, stood, won, ring, beaten, claimed, defended, rivals: g.rivals(), run: g.run() };
   });
   expect(r.bobbing).toBeGreaterThan(0);
   expect(r.flinch).toEqual({ display: -1, exchanges: 0 });
@@ -207,15 +220,15 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
   expect(r.stood.level).toBeGreaterThan(0);
   expect(r.stood.answered).toBeGreaterThan(1);
   expect(r.won).toBe(true);
-  expect(r.beaten).toMatchObject({ state: 'retreat', owner: null, wins: 1, flat: true });
-  expect(r.early).toBe(null);
+  expect(r.ring).toBeGreaterThan(1.4);
+  expect(r.beaten).toMatchObject({ state: 'retreat', owner: 'player', wins: 1, flat: true });
   expect(r.claimed).toEqual({ owner: 'player', won: [true, false, false] });
   expect(r.defended).toBe(1);
   // The glow stays once claimed.
   expect(r.rivals.won[0]).toBe(true);
   // The females only come to the old male's rock.
   expect(r.rivals.females.every((f) => f.state === 'bask')).toBe(true);
-  expect(r.run.goals.filter((x) => x.done).map((x) => x.id)).toEqual(expect.arrayContaining(['display', 'shove', 'hold']));
+  expect(r.run.goals.filter((x) => x.done).map((x) => x.id)).toEqual(expect.arrayContaining(['display', 'hold']));
   expect(errors).toEqual([]);
 });
 
@@ -233,12 +246,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
     g.teleport(rock.x, rock.z - 0.5, 0);
     for (let i = 0; i < 60 && g.rivals().males[1].state !== 'chase'; i++) steps(0.1);
     const chased = g.rivals().males[1].state;
-    // Caught standing still, he butts it aside: no shove, nothing holds it.
-    let matched = false;
-    for (let i = 0; i < 20; i++) {
-      steps(0.1);
-      matched ||= !!g.rivals().match;
-    }
+    steps(2);
     // Down on the bull's stretch, the old male close behind the lizard, the bull just off the beach in front.
     const s = g.sealions();
     const lying = [...s.cows, ...s.pups];
@@ -279,10 +287,9 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
     g.setVitals({ warmth: 0.7 });
     for (let i = 0; i < 80 && !g.rivals().chosen; i++) steps(0.1);
     steps(0.2);
-    return { chased, matched, seen, routed, claimed, female, cold, coldBob, coldHint, rivals: g.rivals(), run: g.run() };
+    return { chased, seen, routed, claimed, female, cold, coldBob, coldHint, rivals: g.rivals(), run: g.run() };
   });
   expect(r.chased).toBe('chase');
-  expect(r.matched).toBe(false);
   expect(r.seen).toMatch(/rc/);
   expect(r.routed).toMatchObject({ male: 'routed', owner: null, routs: 1, hits: 0 });
   expect(r.claimed).toBe('player');
@@ -297,98 +304,95 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
   expect(errors).toEqual([]);
 });
 
-test("head-butting bouts: the old male can't be out-pushed by a lizard that butts only as he eases, or one that won't dodge his lunges; read right (butt as he rears up, sidestep as he crouches) it drives him down onto the bull's sand and the bull charges him off; the seasoned male out-pushes one that only holds on; backing off gives in, and nothing holds the lizard", async ({ page }) => {
-  const errors = await bootBeach(page, { rivals: true, sealions: true });
+test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lunge bowls over a lizard standing in its way, a gape makes a male hesitate, the old male can't be shoved off his rock head on but lured off it he loses it, and nothing holds the lizard", async ({ page }) => {
+  const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
-    const steps = (s: number, input?: { move: { x: number; y: number } }) => {
-      if (input) g.setInput(input, Math.round(s * 60));
+    const steps = (s: number, input?: { move: { x: number; y: number }; run?: boolean; bite?: boolean }) => {
+      if (input) g.setInput(input as never, Math.round(s * 60));
       g.advance(Math.round(s * 60));
     };
-    // Holding on (W) throughout. 'read' butts (Shift) 0.3 s into his rearing up and sidesteps (D) 0.33 s into
-    // his crouch; 'ease' butts only as he eases off; null never butts or dodges.
-    const fight = (how: 'read' | 'ease' | null, s = 40) => {
-      let into = 0;
-      let phase = '';
-      let since = 99;
-      for (let f = 0; f < s * 60 && g.rivals().match; f++) {
-        const m = g.rivals().match!;
-        if (m.phase !== phase) (phase = m.phase), (into = 0);
-        into++;
-        since++;
-        const butt = since > 30 && (how === 'read' ? phase === 'gather' && into === 18 : how === 'ease' ? phase === 'ease' && m.t > 0.1 : false);
-        if (butt) since = 0;
-        const side = how === 'read' && phase === 'crouch' && into >= 20 && into <= 22;
-        g.setInput({ move: { x: side ? 1 : 0, y: 1 }, run: butt } as never, 1);
-        g.advance(1);
-      }
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const steer = (x: number, z: number) => {
+      const pl = g.player();
+      return Math.max(-1, Math.min(1, -wrap(Math.atan2(x - pl.x, z - pl.z) - pl.yaw) * 2.5));
     };
-    // Just in front of him, facing him, and walking on in.
-    const engage = (i: number) => {
+    g.setVitals({ warmth: 0.8, fullness: 0.8 });
+    steps(0.2, { move: { x: 0, y: 0.3 } });
+    // Right in front of a male, facing him.
+    const before = (i: number, d: number) => {
       const m = g.rivals().males[i];
-      g.teleport(m.x + 0.17 * Math.sin(m.yaw), m.z + 0.17 * Math.cos(m.yaw), m.yaw + Math.PI);
-      for (let k = 0; k < 60 && !g.rivals().match; k++) steps(0.1, { move: { x: 0, y: 0.6 } });
-      return !!g.rivals().match;
+      g.teleport(m.x + d * Math.sin(m.yaw), m.z + d * Math.cos(m.yaw), m.yaw + Math.PI);
     };
-    const warmFed = () => g.setVitals({ warmth: 0.8, fullness: 0.8 });
-    // The old male: butting only as he eases (and never dodging), the lizard is driven back.
-    warmFed();
-    const oldEngaged = engage(1);
-    // He squares up with his back to the beach, the lizard above him.
-    const squared = { lizard: g.player().z, him: g.rivals().males[1].z };
-    fight('ease');
-    const easeOnly = { losses: g.rivals().shoveLosses, owner: g.rivals().owner[1], slams: 0 };
-    g.restart();
-    g.pause({ rivals: false, sealions: false });
-    // Reading him right: counters and sidesteps drive him down onto the sand, and the bull charges him off.
-    warmFed();
-    engage(1);
-    let hits = { counter: 0, butt: 0, clash: 0, dodge: 0, slam: 0 };
-    let bull = '';
-    for (let k = 0; k < 40 && g.rivals().match; k++) {
-      hits = g.rivals().match!.hits;
-      fight('read', 1);
-      const st = g.sealions().bull.state[0];
-      if (!bull.endsWith(st)) bull += st;
+    // A lunge (Shift) into the young male knocks him back.
+    before(0, 0.115);
+    steps(0.05, { move: { x: 0, y: 1 } });
+    let knock = 0;
+    g.setInput({ move: { x: 0, y: 1 }, run: true } as never, 6);
+    for (let i = 0; i < 6; i++) {
+      g.advance(1);
+      knock = Math.max(knock, g.rivals().males[0].knock);
     }
-    for (let k = 0; k < 20 && g.rivals().males[1].state !== 'routed'; k++) steps(0.2);
-    const driven = { state: g.rivals().males[1].state, owner: g.rivals().owner[1], routs: g.sealions().bull.routs, hits, bull, onSand: g.onBullStretch(g.rivals().males[1].x, g.rivals().males[1].z) };
+    steps(1);
+    // Standing in front of the seasoned male, it's bowled over by his lunge.
+    before(2, 0.15);
+    for (let i = 0; i < 80 && g.rivals().tumbles === 0; i++) steps(0.1);
+    const bowled = g.rivals().tumbles;
+    // Walked in on and walked off from: nothing holds it.
+    const m2 = g.rivals().males[2];
+    const from = Math.hypot(g.player().x - m2.x, g.player().z - m2.z);
+    steps(1.2, { move: { x: 0, y: -1 } });
+    steps(0.8);
+    const pl = g.player();
+    const away = Math.hypot(pl.x - g.rivals().males[2].x, pl.z - g.rivals().males[2].z) - from;
+    // A gape (F) at the old male, close in front: he hesitates.
+    const rock = g.displayRocks()[1];
+    g.teleport(rock.x, rock.z - 0.25, 0);
+    for (let i = 0; i < 30 && !(g.rivals().males[1].state === 'warn' && g.rivals().males[1].pose); i++) steps(0.1, { move: { x: 0, y: 0.5 } });
+    steps(0.05, { move: { x: 0, y: 0 }, bite: true });
+    const gape = { gapes: g.rivals().gapes, hesitate: g.rivals().males[1].hesitate };
+    // Head on, walking into him and lunging now and then for 12 s: he keeps his rock.
+    for (let f = 0; f < 12 * 60; f++) {
+      g.setInput({ move: { x: steer(rock.x, rock.z), y: 1 }, run: f % 50 === 0 } as never, 1);
+      g.advance(1);
+    }
+    const headOn = { won: g.rivals().won[1], state: g.rivals().males[1].state };
+    // Lured off it: hanging about below his rock he comes after the lizard; it slips round him back
+    // up onto the top, and holds it with him off it.
     g.restart();
-    g.pause({ rivals: false, sealions: true });
-    warmFed();
-    // Walked into, then backed away from: it gives in, nothing holding it.
-    const yieldEngaged = engage(2);
-    const losses = g.rivals().shoveLosses;
-    steps(0.6, { move: { x: 0, y: -0.6 } });
-    const backed = { match: !!g.rivals().match, losses: g.rivals().shoveLosses - losses };
-    steps(1.6);
-    const engaged = engage(2);
-    const held = g.run().held;
-    // Holding on without butting or dodging, the seasoned male drives it back.
-    const before = g.rivals().shoveLosses;
-    fight(null, 25);
-    const holdOnly = g.rivals().shoveLosses - before;
-    steps(1.6);
-    engage(2);
-    fight('read');
-    return { oldEngaged, squared, easeOnly, driven, yieldEngaged, backed, engaged, held, holdOnly, rivals: g.rivals() };
+    g.pause({ rivals: false });
+    g.setVitals({ warmth: 0.8, fullness: 0.8 });
+    g.teleport(rock.x, rock.z - 0.7, 0);
+    let stage = 'wait';
+    let f = 0;
+    for (; f < 40 * 60 && !g.rivals().won[1]; f++) {
+      const p = g.player();
+      const m = g.rivals().males[1];
+      const near = Math.hypot(m.x - p.x, m.z - p.z);
+      let input = { move: { x: steer(rock.x, rock.z), y: 0 }, run: false };
+      if (stage === 'wait' && m.state === 'chase') stage = 'flee';
+      if (stage === 'flee') {
+        input = { move: { x: steer(rock.x + 1.2, rock.z - 1), y: 1 }, run: true };
+        if (near > 0.7) stage = 'back';
+      } else if (stage === 'back') {
+        input = { move: { x: steer(rock.x, rock.z), y: 1 }, run: Math.hypot(rock.x - p.x, rock.z - p.z) > 0.15 };
+        if (g.rivals().claiming) stage = 'hold';
+      } else if (stage === 'hold') {
+        input = { move: { x: steer(m.x, m.z), y: near < 0.2 ? 1 : 0 }, run: false };
+        if (!g.rivals().claiming) stage = 'back';
+      }
+      g.setInput(input as never, 1);
+      g.advance(1);
+    }
+    return { knock, bowled, away, gape, headOn, lured: { won: g.rivals().won[1], beaten: g.rivals().oldBeaten, s: f / 60 }, run: g.run() };
   });
-  expect(r.oldEngaged).toBe(true);
-  expect(r.squared.lizard).toBeGreaterThan(r.squared.him);
-  expect(r.easeOnly).toMatchObject({ owner: 1 });
-  expect(r.easeOnly.losses).toBeGreaterThan(0);
-  expect(r.driven).toMatchObject({ state: 'routed', owner: null, routs: 1 });
-  expect(r.driven.hits.counter + r.driven.hits.dodge).toBeGreaterThan(3);
-  expect(r.driven.bull).toMatch(/rc/);
-  expect(r.yieldEngaged).toBe(true);
-  expect(r.backed.match).toBe(false);
-  expect(r.backed.losses).toBe(1);
-  expect(r.engaged).toBe(true);
-  expect(r.held).toBe(false);
-  expect(r.holdOnly).toBe(1);
-  expect(r.rivals.shoveWins).toBe(1);
-  expect(r.rivals.males[2].state).toBe('retreat');
-  expect(r.rivals.owner[2]).toBe(null);
+  expect(r.knock).toBeGreaterThan(0.1);
+  expect(r.bowled).toBeGreaterThan(0);
+  expect(r.away).toBeGreaterThan(0.1);
+  expect(r.gape.gapes).toBe(1);
+  expect(r.gape.hesitate).toBeGreaterThan(0);
+  expect(r.headOn.won).toBe(false);
+  expect(r.lured).toMatchObject({ won: true, beaten: true });
   expect(errors).toEqual([]);
 });
 

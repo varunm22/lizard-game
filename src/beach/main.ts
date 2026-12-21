@@ -46,9 +46,7 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
-import { LOSE } from './bout';
-import { BULL_STRETCH, shoreZ } from './layout';
+import { displayNod, displayRear, HOLD_TIME, OLD_ROCK, Rivals, RIVALS } from './rivals';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
@@ -60,8 +58,8 @@ const TEXT: HudText = {
     "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
     '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
     '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae.</li>' +
-    '<li>Walk into a rival to <b>butt heads</b>: hold <b>W</b>. He <b>rears up</b>: butt (<b>Shift</b>). He <b>crouches</b>: dodge (<b>A</b>/<b>D</b>).</li>' +
-    "<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch: drive him down onto the bull's sand.</li></ul>" +
+    '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>Shift</b> to lunge, <b>F</b> to gape.</li>' +
+    '<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch.</li></ul>' +
     '<span class="go">Move to start.</span>',
   watched: 'A rival is warning you off!',
   chased: 'Charge!',
@@ -159,8 +157,6 @@ export async function beach() {
   }
   let rawInput: InputState | null = null;
   let lunged = false;
-  let dodged = 0;
-  let sideWas = 0;
   const free = (): boolean => (run.state === 'ready' || run.state === 'running') && !wounds.down && !player.swimming;
   const rivals: Rivals = new Rivals(rivalModels, femaleModels, scene, world, {
     player,
@@ -169,9 +165,6 @@ export async function beach() {
     pushing: () => !!rawInput && rawInput.move.y > 0,
     lunging: () => lunged,
     warmth: () => vitals.warmth,
-    fullness: () => vitals.fullness,
-    dodging: () => dodged !== 0,
-    dodgeSide: () => dodged,
   });
   const run: BeachRun = new BeachRun(player, wounds, vitals, sealions, rivals, birds);
   sealions.prey = run.prey;
@@ -237,16 +230,14 @@ export async function beach() {
   rivals.onEvent = (what, rock) => {
     const say: Record<string, [string, string]> = {
       answered: ['', ''],
-      won: ['He gives way!', 'He goes off to sulk. His rock is free.'],
-      oldBeaten: ['The old male gives up!', "He quits the lek. His rock, the one the females watch, is free."],
-      lost: ['Driven back', 'Rears up: Shift. Crouches: A/D.'],
-      yielded: ['You back off', 'He keeps his rock.'],
+      won: ['His rock is yours!', 'He slinks off to sulk.'],
+      oldBeaten: ['The old male gives up!', 'He quits the lek.'],
       claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
-      chase: ['He comes after you!', 'Turn and butt heads.'],
+      chase: ['He comes after you!', 'His rock is empty behind him.'],
       routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
-      lostRock: ['Rock lost', 'Off your rock too long, or pushed off it.'],
+      lostRock: ['Rock lost', 'He was up on it and you were not.'],
       chosen: ['', ''],
       female: ['', ''],
     };
@@ -264,7 +255,6 @@ export async function beach() {
   const tickFeet = new THREE.Vector3();
   const toTarget = new THREE.Vector3();
   const target = { x: 0, z: 0, r: 0 };
-  const cueAt = new THREE.Vector3();
   const groundedFeet = new THREE.Vector3();
   const cameraPusher = { x: 0, y: 0, z: 0, r: 0.03 };
   const pushers = [...lizard.bodySpheres, ...rivalModels.flatMap((m) => m.bodySpheres), ...femaleModels.flatMap((m) => m.bodySpheres), cameraPusher];
@@ -289,14 +279,8 @@ export async function beach() {
     rawInput = input;
     lunged = input.run && !runWas;
     runWas = input.run;
-    // A sidestep is A or D just pressed (held down, it doesn't count again).
-    const sideNow = Math.sign(input.move.x);
-    dodged = sideNow !== 0 && sideNow !== sideWas ? -sideNow : 0;
-    sideWas = sideNow;
-    if (run.held) input = { ...input, ...still };
-    // Head to head, walking on is the push (the match moves the pair); turning and backing off are its own.
-    // A and D are sidesteps in a bout, not turns (the bout swings it aside).
-    else if (rivals.match) input = { ...input, move: { x: 0, y: Math.min(0, input.move.y) }, run: false };
+    // Bowled over by a rival's lunge, it can't do anything for a moment.
+    if (run.held || rivals.tumble > 0) input = { ...input, ...still };
     run.step(dt, input.move.x !== 0 || input.move.y !== 0);
     sealions.step(dt);
     rivals.step(dt);
@@ -312,7 +296,11 @@ export async function beach() {
       groomed: false,
     });
     wounds.step(dt);
-    if (frameInput.bite && !wounds.down) feeding.bite();
+    // F: a bite, or, with no algae in reach and a rival up close in front, a gape at him (the same jaws).
+    if (input.bite && !wounds.down) {
+      if (!feeding.inReach()) rivals.gape();
+      feeding.bite();
+    }
     player.speedScale = plants.speedScale(tickFeet.x, tickFeet.z, Math.sin(player.yaw), Math.cos(player.yaw)) * vitals.speedScale;
     pushAnimalsOff(world, player);
     player.step(dt, input);
@@ -329,12 +317,9 @@ export async function beach() {
   };
   const updateViews = (alpha: number, frameDt: number) => {
     visual.downed = wounds.down;
-    // Its own head-bobs (and push-ups, answering his) as it stands its ground; head to head, leaning in,
-    // driving its head down into a butt, or reeling, dazed, from a clash.
-    const bout = rivals.match?.bout;
-    const butting = !!bout?.last && bout.last.t < 0.18 && bout.last.hit !== 'clash';
-    const nodGoal = bout ? (bout.dazed > 0 ? 0.35 : butting ? -0.15 : 0.15 + 0.1 * Math.sin(run.time * 10)) : displayNod(rivals.playerDisplayT);
-    const rearGoal = bout ? (butting ? 0.14 : 0.06) : displayRear(rivals.playerDisplayT, rivals.playerLevel);
+    // Its own head-bobs (and push-ups, answering his) as it stands its ground; bowled over, head thrown up.
+    const nodGoal = rivals.tumble > 0 ? 0.35 : displayNod(rivals.playerDisplayT);
+    const rearGoal = rivals.tumble > 0 ? 0 : displayRear(rivals.playerDisplayT, rivals.playerLevel);
     lizard.nod += (nodGoal - lizard.nod) * (1 - Math.exp(-30 * frameDt));
     lizard.rear += (rearGoal - lizard.rear) * (1 - Math.exp(-30 * frameDt));
     visual.update(states.state, alpha, frameDt);
@@ -357,35 +342,11 @@ export async function beach() {
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
     canEat = !wounds.down && !!feeding.inReach();
-    eatPrompt(canEat);
+    eatPrompt(canEat || (!wounds.down && !!rivals.gapeTarget()), canEat ? 'to eat' : 'to gape');
     markers.update(frameDt, camera.position);
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);
-    const m = rivals.match;
-    const b = m?.bout;
-    if (m && b) {
-      // The old male's bar runs from where the bout began to the bull's sand at his x (a hand onto it).
-      const nf = m.rival.npc.feet;
-      const toSand = m.rival.chaser;
-      const goal = toSand ? Math.max(0.1, m.startZ - (shoreZ(nf.x) + BULL_STRETCH - 0.1)) : b.profile.win;
-      const lose = b.best - LOSE;
-      camera.updateMatrixWorld();
-      cueAt.set(nf.x, nf.y + 0.06 * m.rival.scale, nf.z).project(camera);
-      const on = cueAt.z < 1 && Math.abs(cueAt.x) < 1.1 && Math.abs(cueAt.y) < 1.1;
-      beachHud.shove({
-        name: RIVALS[m.rival.rock].name,
-        push: toSand || b.push > 0 ? b.push / goal : b.push / LOSE,
-        lose: toSand ? lose / goal : lose / LOSE,
-        toSand,
-        phase: b.phase,
-        wind: b.wind,
-        his: b.his,
-        hit: b.last && b.last.t < 0.6 ? b.last.hit : null,
-        dazed: b.dazed > 0,
-        at: on ? { x: ((cueAt.x + 1) / 2) * window.innerWidth, y: ((1 - cueAt.y) / 2) * window.innerHeight } : null,
-      });
-    } else beachHud.shove(null);
-    beachHud.claim(rivals.claiming && rivals.claiming.t / 2);
+    beachHud.claim(rivals.claiming && rivals.claiming.t / HOLD_TIME);
     if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
       messageLeft = null;
       if (run.state === 'running' || run.state === 'ready') hud.message(null);
