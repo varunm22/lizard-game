@@ -241,7 +241,7 @@ export async function beach() {
       oldBeaten: ['The old male gives up!', "He quits the lek. His rock, the one the females watch, is free."],
       lost: ['Driven back', 'Rears up: Shift. Crouches: A/D.'],
       yielded: ['You back off', 'He keeps his rock.'],
-      claimed: ['Your rock!', 'Hold it: he will be back for it.'],
+      claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
       chase: ['He comes after you!', 'Turn and butt heads.'],
@@ -359,7 +359,7 @@ export async function beach() {
     canEat = !wounds.down && !!feeding.inReach();
     eatPrompt(canEat);
     markers.update(frameDt, camera.position);
-    for (const [i, o] of rivals.owner.entries()) glowStates[i] = rivals.won[i] ? 'claimed' : o === null ? 'free' : 'held';
+    for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);
     const m = rivals.match;
     const b = m?.bout;

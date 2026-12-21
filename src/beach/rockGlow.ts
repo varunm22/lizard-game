@@ -5,15 +5,14 @@ import { DISPLAY_ROCKS } from './layout';
 
 /**
  * The display rocks' glow, like the dunes' safe points but showing progress (the user's ask
- * 2026-12-20): a faint amber ring and low column round each rock still to win, a teal pulse round
- * one whose male is beaten and that stands vacant, and a bright gold column over each rock once
- * claimed, which stays lit for the run whoever stands on it after.
+ * 2026-12-20): a faint amber ring and low column round each rock still to win, and a bright gold
+ * column over each rock once claimed, which stays lit for the run whoever stands on it after. It
+ * changes once, when the rock is won: not when its male is beaten (the user's ask 2026-12-21).
  */
-export type RockGlowState = 'held' | 'free' | 'claimed';
+export type RockGlowState = 'held' | 'claimed';
 
 const LOOK: Record<RockGlowState, { colour: number; ring: number; column: number; height: number }> = {
   held: { colour: 0xffb35a, ring: 0.3, column: 0.12, height: 0.25 },
-  free: { colour: 0x7fe3d4, ring: 0.55, column: 0.3, height: 0.45 },
   claimed: { colour: 0xffd35a, ring: 0.8, column: 0.6, height: 0.9 },
 };
 
@@ -52,10 +51,8 @@ export class RockGlow {
         colU.colour.value.set(look.colour);
         col.scale.y = look.height;
       }
-      // A vacant rock pulses, to say "stand here".
-      const pulse = st === 'free' ? 0.7 + 0.3 * Math.sin(this.time * 4) : 1;
-      ringU.strength.value = look.ring * pulse;
-      colU.strength.value = look.column * pulse;
+      ringU.strength.value = look.ring;
+      colU.strength.value = look.column;
     }
   }
 }

@@ -124,8 +124,9 @@ Hook `birdTrips()`.
   (a test samples them); and a bird only swims where there's water under it (`Birds.place` casts
   down past animals and plants): where rock comes up under a swimmer it stands on it, wading in or out.
 
-The display rocks glow (`rockGlow.ts`, the dunes' column and ring): faint amber while a male holds one, a teal
-pulse once it stands vacant, and bright gold for the rest of the run once claimed (`Rivals.won`).
+The display rocks glow (`rockGlow.ts`, the dunes' column and ring): faint amber until it's won, then
+bright gold for the rest of the run once claimed (`Rivals.won`). It changes only then, not when its
+male is beaten, and claiming a side rock shows no message (the old rock's says a female will come).
 
 Creatures are posed only within a few metres of the camera; the rivals and females go to
 `lowDetail` past 1.5 m. None of that touches the simulation.
