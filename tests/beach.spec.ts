@@ -145,7 +145,7 @@ test('a curious pup comes over and nudges the lizard, then goes back to its moth
   expect(errors).toEqual([]);
 });
 
-test("standing its ground facing the young male, the lizard bobs back (a flinch counts for nothing), but bobbing never beats him: it takes a bout; a vacant rock is claimed and glows for good; seeing off his challenge is a goal, but no female comes to his rock", async ({ page }) => {
+test("standing its ground facing the young male, the lizard bobs back (moving off cuts it short, counting nothing), but bobbing never beats him: it takes a bout; a vacant rock is claimed and glows for good; seeing off his challenge is a goal, but no female comes to his rock", async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -169,7 +169,7 @@ test("standing its ground facing the young male, the lizard bobs back (a flinch 
     const face = g.rivals().males[0].yaw;
     const stand = { x: rock.x + 0.5 * Math.sin(face), z: rock.z + 0.5 * Math.cos(face) };
     g.teleport(stand.x, stand.z, toward(stand.x, stand.z));
-    // Facing him and still, it bobs back on its own; turning away mid-bob is a flinch.
+    // Facing him and still, it bobs back on its own; moving mid-bob cuts it short.
     for (let i = 0; i < 60 && g.rivals().playerDisplay < 0.3; i++) steps(0.05);
     const bobbing = g.rivals().playerDisplay;
     steps(0.05, { move: { x: 0.5, y: 0 } });

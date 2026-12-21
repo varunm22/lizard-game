@@ -50,10 +50,10 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   locks the lizard in: the face-off runs on ordinary movement. A male warns a lizard within `WARN`
   of his rock, displaying (`displayNod`, three head-bobs) every 1.8 s, escalating as it holds its
   ground the way real males do (`Npc.level`: bobs, then push-ups too, `displayRear` on
-  `LizardModel.rear`, the chest lifted on straightened forelegs; then turned side-on while he
-  displays). Standing still and facing him (`FACE`), the lizard bobs back on its own
+  `LizardModel.rear`, the chest lifted on straightened forelegs; he always faces the lizard, since
+  turned side-on it read as bobbing at nothing). Standing still and facing him (`FACE`), the lizard bobs back on its own
   (`Rivals.playerDisplayT`, mirroring his level) from `ANSWER_AFTER` into his display; held still to
-  the end it's an exchange, any movement first a flinch (event `'flinched'`, nothing counted). An
+  the end it's an exchange, any movement first just cuts it short (nothing counted, no message). An
   exchange escalates his display and counts for the goal (`displaysAnswered`) but never makes him back
   down: every male takes a bout (the user's ask 2026-12-20). Beaten, he slinks off flat (`Npc.flat`, head
   low) to sulk for `SULK` s, then comes back. The males are drawn at `scale` (young 1, seasoned 1.3, old

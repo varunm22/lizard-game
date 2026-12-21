@@ -241,7 +241,6 @@ export async function beach() {
       oldBeaten: ['The old male gives up!', "He quits the lek. His rock, the one the females watch, is free."],
       lost: ['Driven back', 'Rears up: Shift. Crouches: A/D.'],
       yielded: ['You back off', 'He keeps his rock.'],
-      flinched: ['Flinched', 'Hold still, facing him, till your head-bob is done.'],
       claimed: ['Your rock!', 'Hold it: he will be back for it.'],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],

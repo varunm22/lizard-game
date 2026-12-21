@@ -27,8 +27,8 @@ export function displayNod(t: number): number {
 }
 /**
  * How far a display has escalated, the way real males build it up: head-bobs at first (0), then
- * push-ups with them, the front of the body lifted on straightened forelegs (1), then turned side-on
- * to look as big as he can (2).
+ * push-ups with them, the front of the body lifted on straightened forelegs (1), then bigger
+ * push-ups (2). He keeps facing the lizard throughout: turned side-on, it read as bobbing at nothing.
  */
 export type DisplayLevel = 0 | 1 | 2;
 /** The push-up (radians, chest up) `t` s into a display at `level`: one with each bob. */
@@ -55,7 +55,7 @@ const DISPLAY_GAP = 1.8;
 /**
  * The lizard answers by standing its ground: still and facing him (within `FACE` radians), it bobs
  * back on its own as he finishes (`ANSWER_AFTER` s into his display, up to `ANSWER`). Held still
- * through its own display, that's an exchange; moving before it's done is a flinch and counts for nothing.
+ * through its own display, that's an exchange; moving before it's done just cuts it short.
  */
 export const ANSWER = 2.5;
 const ANSWER_AFTER = 0.6;
@@ -220,7 +220,7 @@ export interface Rival {
   timer: number;
   /** Come back to take his rock from the lizard. */
   challenging: boolean;
-  /** The lizard has already answered (or flinched at) his last display. */
+  /** The lizard has already answered (or started to) his last display. */
   answered: boolean;
   /** Chases an intruder off rather than backing down (the old male). */
   chaser: boolean;
@@ -265,9 +265,8 @@ export interface Suitor {
 /**
  * The lek on the lava field behind the beach: three rival males, each holding a display rock, and
  * the females basking at its back. A lizard coming near a rock gets warned off, the male facing it
- * and bobbing his head, then adding push-ups, then turning side-on as it holds its ground. Standing
- * still and facing him, the lizard bobs back on its own (moving mid-display is a flinch); the young
- * and the seasoned male back down after a few exchanges. Walk on into one and it's a shoving match,
+ * and bobbing his head, then adding push-ups as it holds its ground. Standing still and facing him, the
+ * lizard bobs back on its own (only for show and a goal: no male backs down to it). Walk on into one and it's a shoving match,
  * head to head, walking on to push, lunging (run) to butt as he eases off between surges; nothing
  * holds the lizard in it: stop pushing, turn away or back off and it gives in. Beaten either way, a
  * male slinks off flat to sulk at the field's edge and comes back later to challenge.
@@ -304,7 +303,7 @@ export class Rivals {
   /** Called as a butt lands in a bout: a counter, a butt as he eases, or a clash into his surge. */
   onHit: ((hit: BoutHit) => void) | null = null;
   /** Called as the lizard wins or loses a match, beats a male back by displays, claims a rock, sees off a challenger, wins a female. */
-  onEvent: ((what: 'won' | 'oldBeaten' | 'lost' | 'yielded' | 'flinched' | 'answered' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
+  onEvent: ((what: 'won' | 'oldBeaten' | 'lost' | 'yielded' | 'answered' | 'claimed' | 'defended' | 'lostRock' | 'female' | 'chosen' | 'cold' | 'chase' | 'routed', rock: number) => void) | null = null;
   /** The lizard's own display under way (s in, -1 for none), who it's answering, and how far it has escalated (mirroring his). */
   playerDisplayT = -1;
   playerLevel = 0;
@@ -389,17 +388,17 @@ export class Rivals {
 
   /**
    * The lizard's answer: standing still and facing a male who has just displayed (or the female who
-   * is watching it), it bobs back. Held still through it, it counts; any movement first is a flinch.
+   * is watching it), it bobs back. Held still through it, it counts; moving off just cuts it short.
    * Cold, it bobs, but nobody's impressed.
    */
   private stepAnswer(dt: number, pf: THREE.Vector3) {
     const p = this.suitor;
     if (this.playerDisplayT >= 0) {
       const to = this.answering;
+      // Moving off cuts it short: nothing counted, and nothing lost (bobbing back is only for show).
       if (!p.free() || this.match || p.moving()) {
         this.playerDisplayT = -1;
         this.answering = null;
-        if (to && to !== 'female' && p.free() && !this.match) this.onEvent?.('flinched', to.rock);
         return;
       }
       if ((this.playerDisplayT += dt) < DISPLAY_TIME) return;
@@ -551,9 +550,8 @@ export class Rivals {
         if (free && lizardToRock < WARN) this.warn(r);
         break;
       case 'warn': {
-        // Escalated to side-on, he turns his flank to it while he displays.
-        const broadside = npc.level >= 2 && npc.displaying;
-        npc.face(broadside ? atLizard + Math.PI / 2 : atLizard, dt, broadside ? 4 : 2);
+        // He keeps facing it while he displays (side-on, as real males escalate, read as a bob aimed elsewhere).
+        npc.face(atLizard, dt, 2);
         if (r.sinceDisplay >= DISPLAY_GAP && r.timer > 0.3) {
           npc.display();
           r.sinceDisplay = 0;
