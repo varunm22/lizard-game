@@ -110,6 +110,8 @@ const BESIDE = 0.052;
 const LANE = 0.03;
 /** Pushed by the lizard walking into it, it gives way at this speed (m/s), slower than the lizard walks. */
 const PUSH_SPEED = 0.06;
+/** Pushed for this long (s), a basking iguana gives up its spot; the tally wears off at a quarter of the rate. */
+const JOSTLE_TIME = 0.3;
 /** Where the sun is (as in render/scene.ts): basking, the body lies across its rays. */
 const SUN_YAW = Math.atan2(2.5, 1.7);
 
@@ -289,6 +291,18 @@ class Iguana {
   }
 
   /** Basking, get up now and look for somewhere else to bask. */
+  /** How long (s) the lizard has been pushing it, lately. */
+  jostled = 0;
+
+  /** Pushed by the lizard: basking, it puts up with it for a moment, then gets up and finds somewhere else. */
+  jostle(dt: number) {
+    this.jostled += dt;
+    if (this.jostled < JOSTLE_TIME || this.activity !== 'bask') return;
+    this.jostled = 0;
+    this.settle = 0;
+    this.timer = 0;
+  }
+
   moveOn() {
     if (this.activity === 'bask') this.timer = 0;
     this.hunger = Math.max(this.hunger, 1);
@@ -709,8 +723,12 @@ export class Iguanas {
   pushedBy(lizard: PlayerController, dt: number) {
     if (lizard.swimming || lizard.climbing) return;
     for (const ig of this.list) {
-      if (ig.paused || ig.gone || ig.body.swimming || !lizard.blockers.includes(ig.body.collider)) continue;
+      if (ig.paused || ig.gone || ig.body.swimming || !lizard.blockers.includes(ig.body.collider)) {
+        ig.jostled = Math.max(0, ig.jostled - dt / 4);
+        continue;
+      }
       ig.body.shove(Math.sin(lizard.yaw) * PUSH_SPEED * dt, Math.cos(lizard.yaw) * PUSH_SPEED * dt, lizard.collider);
+      ig.jostle(dt);
     }
   }
 

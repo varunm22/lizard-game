@@ -74,6 +74,8 @@ export interface GameTestHooks {
     speed: number;
     grounded: boolean;
     climbing: boolean;
+    /** Standing on an animal (another iguana, a snake, a sea lion), which carries it as it moves (`Ride`). */
+    mounted: boolean;
     swimming: boolean;
     /** Swimming pitch, radians, positive snout-up. */
     swimPitch: number;

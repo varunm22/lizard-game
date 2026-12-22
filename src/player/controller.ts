@@ -4,7 +4,8 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { groundHeight, IGNORE_STEMS } from '../world/terrain';
+import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS } from '../world/terrain';
+import { riderOf } from './ride';
 
 /**
  * The player's physics: a capsule lying along the lizard's body on Rapier's kinematic character
@@ -74,13 +75,25 @@ const CLIMB_TIME_PER_M = 6;
 const JAM_MOVE = 1e-4;
 const JAM_SHARE = 0.5;
 const JAM_TOI = 1e-3;
-const JAM_LIFT = 5e-4;
+const JAM_LIFTS = [0, 5e-4];
+/**
+ * Held up by an animal (a snake's coil, a tail across the way: thin rounded parts the controller
+ * can't step onto, walkable or not), it clambers over: lifted by up to most of a body's thickness, a
+ * little more each try.
+ */
+const ANIMAL_JAM_LIFTS = [0, 5e-4, 2e-3, 4e-3, 7e-3];
 
 /**
  * Hopping off a cactus top (`hopOff`): up this high (m) and carried along at this speed (m/s) until
  * it lands, about 12 cm out at the height of the top: past the rim with the whole body, whichever way it lay.
  */
 const HOP_HEIGHT = 0.03;
+/**
+ * A big animal shoving the lizard (`shove` with `knock`) leaves it moving on the way it was pushed, as
+ * fast as it was pushed up to this (m/s), so it stumbles clear and slows (`groundDecel`) rather than
+ * stopping dead the moment the animal does.
+ */
+const KNOCK_MAX = 0.5;
 const HOP_SPEED = 0.5;
 
 const smooth = (t: number) => {
@@ -143,12 +156,18 @@ export class PlayerController {
   private desired = new THREE.Vector3();
   /** Movement handed over by whatever the lizard stands on (the tortoise's shell), applied next step. */
   private carried = { x: 0, y: 0, z: 0, yaw: 0 };
+  /** How far big animals shoved it since the last step (`shove` with `knock`), to carry on from. */
+  private knock = { x: 0, z: 0 };
+  /** The slide a knock left it in (m/s), on top of its own movement. */
+  private slide = { x: 0, z: 0 };
   /** Carried this step: riding something that moves, and how far it carried it along the ground (this step or the last, whichever is more). */
   private riding = false;
   private carriedLevel = 0;
   private lastCarriedLevel = 0;
   /** Collision groups standing still checks against (Rapier's packed membership and filter); default everything. */
   stillGroups: number | undefined = undefined;
+  /** The animal part it's standing on, if any (set by `Ride` before each step). */
+  mount: RAPIER.Collider | null = null;
   /** Collision groups moving checks against; default everything. */
   moveGroups: number | undefined = undefined;
   /** What it can climb onto (Rapier's packed membership and filter): anything but plant stems by default. */
@@ -206,6 +225,10 @@ export class PlayerController {
       this.hopNext = false;
     }
     this.applyCarry();
+    const kx = this.knock.x;
+    const kz = this.knock.z;
+    this.knock.x = this.knock.z = 0;
+    if (this.climb || this.swimming) this.slide.x = this.slide.z = 0;
     if (this.climb) {
       this.stepClimb(dt);
       return;
@@ -253,6 +276,25 @@ export class PlayerController {
     const accel = !this.grounded ? M.airAccel : hasInput ? M.groundAccel : M.groundDecel;
     let vx = this.velocity.x;
     let vz = this.velocity.z;
+    // Shoved last step: it slides on that way at the speed of the push, at least, slowing as its feet
+    // catch. The slide isn't its own motion, so like a ride it never shows in its velocity (gait, or
+    // what a snake or hawk sees moving).
+    const knocked = Math.hypot(kx, kz);
+    if (knocked > 0) {
+      const want = Math.min(KNOCK_MAX, knocked / dt) - (this.slide.x * kx + this.slide.z * kz) / knocked;
+      if (want > 0) {
+        this.slide.x += (want * kx) / knocked;
+        this.slide.z += (want * kz) / knocked;
+      }
+    }
+    const sliding = Math.hypot(this.slide.x, this.slide.z);
+    if (sliding > 0 && this.grounded) {
+      const k = Math.max(0, sliding - M.groundDecel * dt) / sliding;
+      this.slide.x *= k;
+      this.slide.z *= k;
+    }
+    const sx = this.slide.x;
+    const sz = this.slide.z;
     const dvx = tx - vx;
     const dvz = tz - vz;
     const dv = Math.hypot(dvx, dvz);
@@ -297,17 +339,33 @@ export class PlayerController {
     const vy0 = this.vy;
     this.vy = Math.max(this.vy - g * dt, -M.maxFallSpeed);
 
-    this.desired.set(vx * dt, ((vy0 + this.vy) / 2) * dt, vz * dt);
+    this.desired.set((vx + sx) * dt, ((vy0 + this.vy) / 2) * dt, (vz + sz) * dt);
     // Standing still, bodies passing close by (the other iguanas) are left out: near a moving
     // kinematic body the controller lets a lizard on a slope slip, and nothing should nudge a still one.
     const still = this.grounded && !hasInput && Math.hypot(vx, vz) < 1e-3;
-    this.kcc.computeColliderMovement(this.collider, this.desired, undefined, still ? this.stillGroups : this.moveGroups);
+    // Up on an animal (`Ride`), though, it's standing on one of those bodies, so it keeps to it.
+    // Whoever is riding it (the lizard up on another iguana's back) doesn't hold it back: it walks out from under.
+    const rider = riderOf(this.collider);
+    const pass = rider ? (c: RAPIER.Collider) => c.handle !== rider.handle : undefined;
+    this.kcc.computeColliderMovement(this.collider, this.desired, undefined, still && !this.mount ? this.stillGroups : this.moveGroups, pass);
     let moved = this.kcc.computedMovement();
-    if (Math.hypot(this.desired.x, this.desired.z) > JAM_MOVE && this.jammed(moved)) {
-      for (const lift of [0, JAM_LIFT]) {
-        this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups);
-        moved = this.kcc.computedMovement();
-        if (!this.jammed(moved)) break;
+    if (Math.hypot(this.desired.x, this.desired.z) > JAM_MOVE) {
+      if (this.heldByAnimal(moved)) {
+        // Only a lift that gets it on its way is taken: against a flank too high to clamber, it stays put.
+        const first = { x: moved.x, y: moved.y, z: moved.z };
+        let freed = false;
+        for (const lift of ANIMAL_JAM_LIFTS) {
+          this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups, pass);
+          moved = this.kcc.computedMovement();
+          if ((freed = !this.stalled(moved))) break;
+        }
+        if (!freed) Object.assign(moved, first);
+      } else if (this.jammed(moved)) {
+        for (const lift of JAM_LIFTS) {
+          this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups, pass);
+          moved = this.kcc.computedMovement();
+          if (!this.jammed(moved)) break;
+        }
       }
     }
     this.noteBlockers();
@@ -343,7 +401,7 @@ export class PlayerController {
     // Sliding down a rounded side (coming off the log) turns the drop into sideways motion, several
     // times walking speed. Never move sideways faster than the speed asked for.
     const sideways = Math.hypot(moved.x, moved.z);
-    const allowed = Math.max(Math.hypot(vx, vz), TIP_SPEED) * dt;
+    const allowed = Math.max(Math.hypot(vx + sx, vz + sz), TIP_SPEED) * dt;
     if (sideways > allowed) {
       moved.x *= allowed / sideways;
       moved.z *= allowed / sideways;
@@ -361,6 +419,14 @@ export class PlayerController {
 
     // Keep the velocity actually achieved, so walls absorb momentum instead of storing it.
     this.velocity.set(moved.x / dt, this.vy, moved.z / dt);
+    if (sx !== 0 || sz !== 0) {
+      // Take out the slide, as much of it as it got; stopped by something, it's over.
+      const asked = Math.hypot(this.desired.x, this.desired.z);
+      const got = asked > 0 ? Math.min(1, Math.hypot(moved.x, moved.z) / asked) : 0;
+      this.velocity.x -= sx * got;
+      this.velocity.z -= sz * got;
+      if (got < 0.5) this.slide.x = this.slide.z = 0;
+    }
     if (this.grounded) this.velocity.y = moved.y / dt;
 
     if (this.grounded && !wasGrounded && this.airTime > 0.05) {
@@ -370,13 +436,30 @@ export class PlayerController {
     this.airTime = this.grounded ? 0 : this.airTime + dt;
   }
 
-  /** The last move got under JAM_SHARE of the way asked along the ground, every hit on it being walkable ground met at once. */
+  /** The last move got under JAM_SHARE of the way asked along the ground. */
+  private stalled(moved: { x: number; z: number }): boolean {
+    return Math.hypot(moved.x, moved.z) <= Math.hypot(this.desired.x, this.desired.z) * JAM_SHARE;
+  }
+
+  /** The last move stalled, every hit on it being walkable ground met at once. */
   private jammed(moved: { x: number; z: number }): boolean {
     const n = this.kcc.numComputedCollisions();
-    if (n === 0 || Math.hypot(moved.x, moved.z) > Math.hypot(this.desired.x, this.desired.z) * JAM_SHARE) return false;
+    if (n === 0 || !this.stalled(moved)) return false;
     for (let i = 0; i < n; i++) {
       const c = this.kcc.computedCollision(i);
       if (!c || c.toi > JAM_TOI || c.normal1.y < 0.7) return false;
+    }
+    return true;
+  }
+
+  /** The last move stalled against animals' bodies met at once, and nothing else (a coil, however steep its side). */
+  private heldByAnimal(moved: { x: number; z: number }): boolean {
+    const n = this.kcc.numComputedCollisions();
+    if (n === 0 || !this.stalled(moved)) return false;
+    for (let i = 0; i < n; i++) {
+      const c = this.kcc.computedCollision(i);
+      const member = (c?.collider?.collisionGroups() ?? 0xffff0000) >>> 16;
+      if (!c || c.toi > JAM_TOI || member === 0xffff || !(member & ANIMAL_GROUP)) return false;
     }
     return true;
   }
@@ -738,8 +821,9 @@ export class PlayerController {
   /**
    * Something big walked into the lizard: slide it (dx, dz) along the ground, stopping at anything
    * solid except `pusher` itself (and anything else on its body) and plant stems. Returns how far it actually went (m).
+   * A `knock` (a big animal barging into it) also leaves it moving on that way (`KNOCK_MAX`).
    */
-  shove(dx: number, dz: number, pusher: RAPIER.Collider): number {
+  shove(dx: number, dz: number, pusher: RAPIER.Collider, knock = false): number {
     this.desired.set(dx, 0, dz);
     const body = pusher.parent();
     this.kcc.computeColliderMovement(this.collider, this.desired, undefined, IGNORE_STEMS, (c) => c.handle !== pusher.handle && !(body && c.parent()?.handle === body.handle));
@@ -747,6 +831,10 @@ export class PlayerController {
     this.position.x += m.x;
     this.position.z += m.z;
     this.body.setTranslation(this.position, true);
+    if (knock && !this.swimming) {
+      this.knock.x += m.x;
+      this.knock.z += m.z;
+    }
     return Math.hypot(m.x, m.z);
   }
 
@@ -755,6 +843,7 @@ export class PlayerController {
     this.position.copy(feet).y += centreAboveFeet();
     this.prevPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
+    this.slide.x = this.slide.z = this.knock.x = this.knock.z = 0;
     this.vy = 0;
     this.climb = null;
     this.fling = null;

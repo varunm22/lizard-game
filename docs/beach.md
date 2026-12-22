@@ -231,6 +231,19 @@ and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore an
 are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals and bobbing back, knocking a rival off and seeing off a challenger, dropped at the user's ask 2026-12-22): dodge the bull, a pup's
 nudge, guard the penguins' eggs from a crab, bring a cormorant seaweed.
 
+## The sea (`Water.toonSeaMaterial`, `src/world/seaLight.ts`)
+
+The beach's sea is its own, in the cel look's style (the user's pick, 2026-12-22). A physically based trial made the sea look better, but it left the cel-shaded trees and animals looking out of place. All of it is shader code, with no textures:
+
+- Depth tints the sea in three flat steps (the thin sheet over the sand, the shallows, the deep).
+- The sky's reflection comes in two Fresnel bands towards the horizon.
+- Sun glints are hard white flecks off small wind waves (per-pixel normals).
+- The foam lace along the wash's leading edge, and a thin trail behind it, are cut out sharp.
+- The toon light shades only the swells and ripples, so the fine waves don't speckle its bands.
+- The ground (`causticGround`, on the beach only) gets hard-edged caustics under the water, timed by `seaUniforms.uSeaTime` (set in `Water.update`). The outline pass skips them, like everything seen through the surface.
+
+Test: `tests/sea.spec.ts` (draws a frame and checks for shader errors).
+
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 
 `bootBeach` pauses the sea lions and the rivals unless asked (`{ sealions: true, rivals: true }`) and

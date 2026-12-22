@@ -721,7 +721,7 @@ export class Crabs {
     for (const c of this.list) {
       if (c.step(dt, fearful) === 'back') this.comeBack(c);
     }
-    for (const h of this.hosts) this.clearBody(h.feet, h.body.yaw);
+    for (const h of this.hosts) this.clearBody(h);
     this.spaceOut();
   }
 
@@ -765,12 +765,13 @@ export class Crabs {
   }
 
   /**
-   * A crab under an iguana's body with its feet at `feet` facing `yaw` (the lizard's, one it walked over
-   * while the crab was ducked, say) is pushed out from under it.
+   * A crab under an iguana's body (the lizard's, one it walked over while the crab was ducked, say) is
+   * pushed out from under it, and if the iguana is up and about the bump sends it scuttling off.
    */
-  private clearBody(feet: THREE.Vector3, yaw: number) {
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
+  private clearBody(host: Host) {
+    const feet = host.feet;
+    const fx = Math.sin(host.body.yaw);
+    const fz = Math.cos(host.body.yaw);
     for (const c of this.list) {
       if (c.state === 'groom' || c.state === 'hop' || Math.abs(c.pos.y - feet.y) > BODY_LEVEL) continue;
       // Nearest point on the body's spine, then straight out from it.
@@ -782,6 +783,7 @@ export class Crabs {
       // Dead under the spine: out to the side.
       const [ux, uz] = d > 1e-6 ? [ox / d, oz / d] : [fz, -fx];
       c.nudge(ux * (BODY_CLEAR - d), uz * (BODY_CLEAR - d));
+      if (!host.calm) c.scare(feet.x, feet.z);
     }
   }
 

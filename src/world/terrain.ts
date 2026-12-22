@@ -10,6 +10,7 @@ import { lagoonColour, lagoonHeight, lagoonLava } from '../lagoon/layout';
 import { tunnelsColour, tunnelsHeight } from '../tunnels/layout';
 import { beachColour, beachHeight } from '../beach/layout';
 import { lavaCells, pahoe, pahoehoe } from './basalt';
+import { causticGround } from './seaLight';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
 import { lavaGround } from '../render/lavaDetail';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
@@ -261,6 +262,8 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   if (LEVEL === 'dunes') rippleSand(material as THREE.MeshToonMaterial);
   if (LAVA_AT) lavaGround(material, WATER_Y);
+  // The beach's sea throws caustics on the sand under it.
+  if (LEVEL === 'beach') causticGround(material as THREE.MeshToonMaterial);
   const inner = new THREE.Mesh(groundGrid(TERRAIN_SIZE, CELLS), material);
   const half = TERRAIN_SIZE / 2;
   const outer =

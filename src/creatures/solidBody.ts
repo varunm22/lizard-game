@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { ANIMAL_GROUP } from '../world/terrain';
 import type { PlayerController } from '../player/controller';
+import { Ride } from '../player/ride';
 
 /**
  * Animals' solid bodies: each a chain of small capsules fitted to the drawn body and moved with it
@@ -164,9 +165,16 @@ const ONE = new THREE.Vector3(1, 1, 1);
 
 /** Every solid body in each physics world, for `pushAnimalsOff`. */
 const BODIES = new WeakMap<RAPIER.World, SolidBody[]>();
+const RIDES = new WeakMap<PlayerController, Ride>();
 
-/** Each step, before the lizard moves: every heavy animal that has moved into it slides it out. */
+/**
+ * Each step, before the lizard moves: an animal it stands on carries it (`Ride`), and every heavy
+ * animal that has moved into it slides it out.
+ */
 export function pushAnimalsOff(world: RAPIER.World, player: PlayerController) {
+  let ride = RIDES.get(player);
+  if (!ride) RIDES.set(player, (ride = new Ride(world)));
+  ride.step(player);
   for (const b of BODIES.get(world) ?? []) b.pushOut(player);
 }
 
@@ -293,7 +301,7 @@ export class SolidBody {
       const side = Math.hypot(n.x, n.z);
       if (side < SIDEWAYS) continue;
       const d = (-hit.distance + CLEAR) / side;
-      moved += player.shove((n.x / side) * d, (n.z / side) * d, c);
+      moved += player.shove((n.x / side) * d, (n.z / side) * d, c, true);
     }
     return moved;
   }
