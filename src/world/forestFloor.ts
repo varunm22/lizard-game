@@ -108,14 +108,8 @@ export class ForestFloor {
     };
 
     const Y = new THREE.Vector3(0, 1, 0);
-    const lowGround = (x: number, z: number, r: number) => {
-      let low = terrainHeight(x, z);
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * 2 * Math.PI;
-        low = Math.min(low, terrainHeight(x + Math.cos(a) * r, z + Math.sin(a) * r));
-      }
-      return low;
-    };
+    /** The ground as built (its triangles, not the curve they sample). */
+    const built = (x: number, z: number) => groundHeight(x, z) ?? terrainHeight(x, z);
     const add = (o: Obstacle) => {
       o.mesh.name = o.name;
       o.mesh.castShadow = o.mesh.receiveShadow = true;
@@ -132,8 +126,12 @@ export class ForestFloor {
       const box = geometry.boundingBox!;
       const s = r / Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
       const rot = new THREE.Quaternion().setFromAxisAngle(Y, range(0, 2 * Math.PI));
+      // Sunk by a share of its height below the highest of the lumpy ground round it (as built), so
+      // a small stone on a hummock isn't swallowed by it.
       const sink = range(0.3, 0.55);
-      const y = lowGround(x, z, r * 0.7) - box.min.y * s - sink * (box.max.y - box.min.y) * s;
+      let high = built(x, z);
+      for (let k = 0; k < 6; k++) high = Math.max(high, built(x + Math.cos(k) * r * 0.5, z + Math.sin(k) * r * 0.5));
+      const y = high - box.min.y * s - sink * (box.max.y - box.min.y) * s;
       const mesh = new THREE.Mesh(geometry, material.clone());
       mesh.position.set(x, y, z);
       mesh.quaternion.copy(rot);
@@ -141,7 +139,12 @@ export class ForestFloor {
       const scaled = geometry.clone().scale(s, s, s);
       const collider = world.createCollider(hull(scaled).setTranslation(x, y, z).setRotation(rot).setFriction(0.9));
       scaled.dispose();
-      add({ name: `stone-${this.obstacles.length}`, kind: 'rock', position: mesh.position, height: y + box.max.y * s - terrainHeight(x, z), radius: r, mesh, collider });
+      // Its height is where its hull's top actually is over its centre: a fractured stone's highest
+      // point is often off to one side.
+      const from = y + box.max.y * s + 0.05;
+      const hit = collider.castRay(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 1, true);
+      const top = hit === null || hit < 0 ? y + box.max.y * s : from - hit;
+      add({ name: `stone-${this.obstacles.length}`, kind: 'rock', position: mesh.position, height: top - terrainHeight(x, z), radius: r, mesh, collider });
       return true;
     };
     for (let i = 0, groups = 0; i < 400 && groups < 26; i++) {
@@ -171,11 +174,11 @@ export class ForestFloor {
       const [x, z] = at;
       const along = [-1, -0.5, 0, 0.5, 1].map((t) => [x + axis.x * t, z + axis.z * t] as const);
       if (!along.every(([ex, ez]) => room(ex, ez, r, 0.04) && woods(ex, ez) > 0.35)) continue;
-      // Lying on the ground: pitched to the slope between its ends, let down onto any hump between
-      // them, and sunk by a fifth of its radius.
-      const ya = terrainHeight(x - axis.x, z - axis.z);
-      const yb = terrainHeight(x + axis.x, z + axis.z);
-      const sag = Math.min(0, ...[-0.5, 0, 0.5].map((t) => terrainHeight(x + axis.x * t, z + axis.z * t) - (ya + yb) / 2 - ((yb - ya) / 2) * t));
+      // Lying on the ground as built: pitched to the slope between its ends, resting on the highest
+      // hump between them, and sunk by a fifth of its radius.
+      const ya = built(x - axis.x, z - axis.z);
+      const yb = built(x + axis.x, z + axis.z);
+      const sag = Math.max(0, ...[-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].map((t) => built(x + axis.x * t, z + axis.z * t) - (ya + yb) / 2 - ((yb - ya) / 2) * t));
       const pitch = Math.atan2(yb - ya, 2 * half);
       const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, pitch, 'YXZ'));
       const mesh = new THREE.Mesh(geometry, material.clone());
@@ -188,7 +191,10 @@ export class ForestFloor {
           .setRotation(new THREE.Quaternion().multiplyQuaternions(rot, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)))
           .setFriction(0.9),
       );
-      add({ name: `branch-${this.obstacles.length}`, kind: 'log', position: mesh.position, height: 2 * r * 0.8, radius: r, axis, mesh, collider });
+      const from = mesh.position.y + 3 * r;
+      const hit = collider.castRay(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 1, true);
+      const top = hit === null || hit < 0 ? mesh.position.y + 1.8 * r : from - hit;
+      add({ name: `branch-${this.obstacles.length}`, kind: 'log', position: mesh.position, height: top - terrainHeight(x, z), radius: r, axis, mesh, collider });
       placedCount++;
     }
 
@@ -199,7 +205,6 @@ export class ForestFloor {
     const q = new THREE.Quaternion();
     const tint = new THREE.Color();
     const solidNow = all();
-    const built = (x: number, z: number) => groundHeight(x, z) ?? terrainHeight(x, z);
     const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean } = {}) => {
       if (Math.abs(x) > edge || Math.abs(z) > edge || keepClear(x, z, 0.01)) return;
       const src = need(name).geometry;
