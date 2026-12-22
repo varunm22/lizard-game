@@ -660,7 +660,7 @@ export interface BeachTestHooks
    * rock, the females and the counts.
    */
   rivals(): {
-    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean; phase: string; pose: string | null; onTop: boolean; tumble: number; hesitate: number; knock: number }[];
+    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean; phase: string; pose: string | null; onTop: boolean; tumble: number; knock: number }[];
     owner: (number | 'player' | null)[];
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
@@ -670,11 +670,10 @@ export interface BeachTestHooks
     shoveWins: number;
     /** The old male beaten off his rock (he has quit the lek). */
     oldBeaten: boolean;
-    /** Males knocked off their rock's top by a lunge; times the lizard has been bowled over, and how long it's still down (s); gapes that worked. */
+    /** Males knocked off their rock's top by a lunge; times the lizard has been bowled over, and how long it's still down (s). */
     knockOffs: number;
     tumbles: number;
     tumble: number;
-    gapes: number;
     claims: number;
     defended: number;
     courtship: number;

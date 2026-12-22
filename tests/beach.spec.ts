@@ -84,8 +84,8 @@ test('the bull warns a lizard on his beach, then charges: standing still it is h
   });
   expect(r.hit.seen).toMatch(/^p?rc/);
   expect(r.hit.hits).toBe(1);
-  // A third of its health gone, and thrown aside.
-  expect(r.hit.vitals.health).toBeCloseTo(0.65, 2);
+  // Sixty percent of its health gone, and thrown aside.
+  expect(r.hit.vitals.health).toBeCloseTo(0.4, 2);
   expect(r.reared).toBe('rear');
   expect(r.off).toBe(true);
   expect(r.dodge.dodged).toBe(1);
@@ -304,7 +304,7 @@ test("the old male chases the lizard off; led onto the bull's beach the bull cha
   expect(errors).toEqual([]);
 });
 
-test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lunge bowls over a lizard standing in its way, a gape makes a male hesitate, the old male can't be shoved off his rock head on nor outrun back to it, and nothing holds the lizard", async ({ page }) => {
+test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lunge bowls over a lizard standing in its way, the old male can't be shoved off his rock head on nor outrun back to it, and nothing holds the lizard", async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -345,12 +345,10 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
     steps(0.8);
     const pl = g.player();
     const away = Math.hypot(pl.x - g.rivals().males[2].x, pl.z - g.rivals().males[2].z) - from;
-    // A gape (F) at the old male, close in front: he hesitates.
+    // Up to the old male on his rock.
     const rock = g.displayRocks()[1];
     g.teleport(rock.x, rock.z - 0.25, 0);
     for (let i = 0; i < 30 && !(g.rivals().males[1].state === 'warn' && g.rivals().males[1].pose); i++) steps(0.1, { move: { x: 0, y: 0.5 } });
-    steps(0.05, { move: { x: 0, y: 0 }, bite: true });
-    const gape = { gapes: g.rivals().gapes, hesitate: g.rivals().males[1].hesitate };
     // Head on, walking into him and lunging now and then for 12 s: he keeps his rock.
     for (let f = 0; f < 12 * 60; f++) {
       g.setInput({ move: { x: steer(rock.x, rock.z), y: 1 }, run: f % 50 === 0 } as never, 1);
@@ -396,13 +394,11 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.setInput(input as never, 1);
       g.advance(1);
     }
-    return { knock, bowled, away, gape, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
+    return { knock, bowled, away, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
   });
   expect(r.knock).toBeGreaterThan(0.1);
   expect(r.bowled).toBeGreaterThan(0);
   expect(r.away).toBeGreaterThan(0.1);
-  expect(r.gape.gapes).toBe(1);
-  expect(r.gape.hesitate).toBeGreaterThan(0);
   expect(r.headOn.won).toBe(false);
   expect(r.upFirst).toBe(false);
   expect(r.lured).toEqual({ won: false, raced: true, onTop: true });

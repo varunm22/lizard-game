@@ -46,7 +46,7 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { displayNod, displayRear, OLD_ROCK, Rivals, RIVALS } from './rivals';
+import { displayNod, displayRear, FED_ENOUGH, OLD_ROCK, Rivals, RIVALS } from './rivals';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
@@ -58,7 +58,7 @@ const TEXT: HudText = {
     "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
     '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
     '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae.</li>' +
-    '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>Shift</b> to lunge, <b>F</b> to gape.</li>' +
+    '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>Shift</b> to lunge.</li>' +
     '<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch.</li></ul>' +
     '<span class="go">Move to start.</span>',
   watched: 'A rival is warning you off!',
@@ -239,7 +239,7 @@ export async function beach() {
       claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
-      chase: ['He comes after you!', "Lead him onto the bull's sand."],
+      chase: ['', ''],
       routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
       lostRock: ['Rock lost', 'He was up on it and you were not.'],
       chosen: ['', ''],
@@ -283,6 +283,8 @@ export async function beach() {
     rawInput = input;
     lunged = input.run && !runWas;
     runWas = input.run;
+    // Lunging at a male while hungry: a word that it's weak (the push and lunge are, see stamina).
+    if (lunged && vitals.fullness < FED_ENOUGH && rivals.fightingNear(0.4)) flashMessage('Hungry', '');
     // Bowled over by a rival's lunge, it scrambles: a little say in where it goes, no running or lunging.
     if (run.held) input = { ...input, ...still };
     else if (rivals.tumble > 0) input = { ...input, move: { x: input.move.x * 0.6, y: input.move.y * 0.3 }, run: false };
@@ -301,11 +303,7 @@ export async function beach() {
       groomed: false,
     });
     wounds.step(dt);
-    // F: a bite, or, with no algae in reach and a rival up close in front, a gape at him (the same jaws).
-    if (input.bite && !wounds.down) {
-      if (!feeding.inReach()) rivals.gape();
-      feeding.bite();
-    }
+    if (input.bite && !wounds.down) feeding.bite();
     player.speedScale = plants.speedScale(tickFeet.x, tickFeet.z, Math.sin(player.yaw), Math.cos(player.yaw)) * vitals.speedScale;
     pushAnimalsOff(world, player);
     player.step(dt, input);
@@ -347,7 +345,7 @@ export async function beach() {
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
     canEat = !wounds.down && !!feeding.inReach();
-    eatPrompt(canEat || (!wounds.down && !!rivals.gapeTarget()), canEat ? 'to eat' : 'to gape');
+    eatPrompt(canEat, 'to eat');
     markers.update(frameDt, camera.position);
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);

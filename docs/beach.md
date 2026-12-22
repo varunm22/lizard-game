@@ -36,7 +36,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   A lizard on his stretch within `NOTICE` gets a
   rear-and-bark (`REAR_TIME`, HUD "watched") then a charge (`CHARGE_SPEED`, slow to turn,
   `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` takes
-  `VITALS.bullHit` (cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
+  `VITALS.bullHit` (60% of health, user ask 2026-12-22; cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
   without a hit counts as dodged. He won't charge into his own cows: anything within `COW_SHELTER`
   of a cow (past half her length) is left alone (`sheltered`). A rival male out on his stretch is
   charged before the lizard (`intruders`, `quarry`, even mid-charge). Only when his forebody reaches
@@ -85,9 +85,8 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
   lizard scrambling: a little steering, no running or lunging). A chasing male's shove never bowls it
   over, and comes again no sooner than `CHASE_REKNOCK`. Caught reared up for his lunge (`gather`, the tell), a male is off balance:
-  that's the moment to lunge into him. F with no algae in reach and a fighting male close in front is a gape
-  (`gape`, the eat pop-up says "to gape"): he hesitates (`Temper.gape`: young 1.2 s, seasoned 0.7,
-  old 0.5) and any lunge coming is broken off. Each male's `TEMPERS` (west to east, easiest first):
+  that's the moment to lunge into him. (An F gape at a male was tried and dropped, 2026-12-22: the
+  user found it no fun.) Each male's `TEMPERS` (west to east, easiest first):
   the young male rushes (`RUSH_TIME`, a clumsy shove) then falls back to his rock; the seasoned one
   braces on his top, shoulders a lizard up there with him, rears up (the tell, `GATHER_TIME`, a big
   slow pose) and lunges straight ahead (`LUNGE_TIME`, stopping at his top's rim), off balance after
@@ -119,7 +118,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
   and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
-  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; the hint says "Hungry, so weak in a fight").
+  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; lunging at a male within 0.4 m while hungry flashes "Hungry"; no objective hint for it).
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its
@@ -176,7 +175,7 @@ cover from the bull, their pups the risk. On the lek, only the old male's rock b
 he can't be out-displayed, shoved off head on or outrun back to it: the lizard lures him off it with
 his chase and leads him onto the bull's sand. His rock then won and the lizard warm,
 the female comes over. The objective's hint follows the chain in a few words, like the island's:
-ashore, warm (bask), fed (eat), practise on the young male to the west (the HUD arrow points at his
+ashore, warm (bask), practise on the young male to the west (the HUD arrow points at his
 rock until a rival is beaten), the seasoned one next, then the old male; claim his rock, court her.
 
 ## Run and goals (`run.ts`)
