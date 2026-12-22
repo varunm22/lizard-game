@@ -154,7 +154,8 @@ export class PlayerController {
   /** What it can climb onto (Rapier's packed membership and filter): anything but plant stems by default. */
   climbGroups = IGNORE_STEMS;
   /**
-   * How high (m) it climbs steep bare ground in one go, up to a place its whole body fits; 0 leaves
+   * How high (m) it climbs steep bare ground out of the water (feet below the surface) in one go, up
+   * to a place its whole body fits; on dry land it doesn't, or it would clamber over every bump. 0 leaves
    * banks to the CLIMB_MAX climbs, which can leave it clinging partway up one taller than that. Only
    * the beach sets it: the other stages' cracks and channels are barriers because their banks aren't climbable.
    */
@@ -612,9 +613,9 @@ export class PlayerController {
 
   /** Start a climb up the bare bank ahead to the first place the level body fits, within `bankReach` and no lower than `minTop`. */
   private startBank(fx: number, fz: number, minTop: number): boolean {
-    if (this.bankReach <= 0) return false;
     const p = this.position;
     const feetY = p.y - centreAboveFeet();
+    if (this.bankReach <= 0 || feetY > WATER_Y) return false;
     // The ground, or a low stone lying on it; null off the edge or where something taller stands.
     const surfaceAt = (s: number) => {
       const x = p.x + fx * s;
