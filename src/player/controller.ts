@@ -4,7 +4,7 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS } from '../world/terrain';
+import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS, IGUANA_GROUP, RIVAL_GROUP } from '../world/terrain';
 import { riderOf } from './ride';
 
 /**
@@ -372,10 +372,10 @@ export class PlayerController {
           moved = this.kcc.computedMovement();
           if (!this.jammed(moved)) break;
         }
-      } else if (Math.hypot(moved.x, moved.z) < JAM_MOVE && this.kcc.numComputedCollisions() > 1) {
+      } else if (Math.hypot(moved.x, moved.z) < JAM_MOVE && this.kcc.numComputedCollisions() > 1 && !this.touchingAnimal()) {
         // Wedged dead between the ground and something beside it (a cactus trunk, a rock's foot), the
         // controller can refuse even a move along or away from it. A lift off the ground frees it; one
-        // that still gets nowhere (a wall head on) is dropped.
+        // that still gets nowhere (a wall head on) is dropped. Against an animal (iguanas included) it pushes instead (`noteBlockers`).
         const first = { x: moved.x, y: moved.y, z: moved.z };
         let freed = false;
         for (const lift of WEDGE_LIFTS) {
@@ -480,6 +480,15 @@ export class PlayerController {
       if (!c || c.toi > JAM_TOI || member === 0xffff || !(member & ANIMAL_GROUP)) return false;
     }
     return true;
+  }
+
+  /** The last move met an animal's body. */
+  private touchingAnimal(): boolean {
+    for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
+      const member = (this.kcc.computedCollision(i)?.collider?.collisionGroups() ?? 0xffff0000) >>> 16;
+      if (member !== 0xffff && member & (ANIMAL_GROUP | IGUANA_GROUP | RIVAL_GROUP)) return true;
+    }
+    return false;
   }
 
   /** Remember what the last move ran into side-on (not stood on), for whoever wants to push it. */
