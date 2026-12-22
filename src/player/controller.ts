@@ -496,7 +496,15 @@ export class PlayerController {
       this.vy = Math.min(this.vy, 0);
     }
     this.kcc.computeColliderMovement(this.collider, this.desired);
-    const moved = this.kcc.computedMovement();
+    let moved = this.kcc.computedMovement();
+    // Rising while pressed against a slope, the controller can jam and not move at all: then it
+    // rises straight up along the slope instead.
+    if (this.desired.y > 0 && moved.y < this.desired.y * JAM_SHARE) {
+      const along = moved;
+      this.kcc.computeColliderMovement(this.collider, { x: 0, y: this.desired.y, z: 0 });
+      moved = this.kcc.computedMovement();
+      if (moved.y <= along.y) moved = along;
+    }
     // Rapier counts ground a centimetre or two below as grounded; drifting down freely isn't.
     this.grounded = this.kcc.computedGrounded() && this.desired.y <= 0 && moved.y > this.desired.y + 1e-5;
     // Gliding down the bed, the controller can carry the body further than asked. Never move

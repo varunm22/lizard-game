@@ -91,8 +91,8 @@ export async function beach() {
   const player = new PlayerController(world, new THREE.Vector3(START.x, terrainHeight(START.x, START.z), START.z), (PLAYER_GROUP << 16) | 0xffff);
   player.setFeet(player.feetAt(1, new THREE.Vector3()), START.yaw);
   player.stillGroups = IGNORE_IGUANAS;
-  // Its shores and tide pools drop off up to about 14 cm.
-  player.bankReach = 0.15;
+  // Its shores and tide pools drop off up to about 16 cm.
+  player.bankReach = 0.18;
   // The rival males' physics bodies are only lizard-sized under their bigger drawn ones: walking, it
   // passes through them, and their drawn bodies meet and push in code (Rivals.stepBodies).
   player.moveGroups = (0xffff << 16) | (0xffff & ~RIVAL_GROUP);
