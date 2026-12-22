@@ -5,7 +5,9 @@ import { loadGltf } from '../render/gltf';
 import { toonGradient } from '../render/toon';
 import { lineWeight } from '../render/cel';
 import { rng, smoothstep, valueNoise } from './noise';
-import { forestCover, lavaCover, SPAWN } from './layout';
+import { forestCover, lavaCover, sandCover, SPAWN } from './layout';
+import { WATER_Y } from './shore';
+import { forestLight } from './plants';
 import { groundHeight, TERRAIN_SIZE, terrainHeight } from './terrain';
 import { covers, hull, type Obstacle } from './obstacles';
 
@@ -32,6 +34,10 @@ const TILE = 1;
 const DRAW_REACH = 3.2;
 /** The fine litter (the thick of the leaves, leaf bits, grit) is only drawn this near (m). */
 const NEAR_REACH = 1.8;
+/** The green ground (sward, creepers, weeds, seedlings) is drawn this near (m). */
+const GREEN_REACH = 1.7;
+/** ...merged in finer tiles, so the drawing stops close to that reach. */
+const GREEN_TILE = 0.5;
 
 export interface ForestFloorOptions {
   /** Everything already standing: the new stones and branches keep clear of it. */
@@ -205,8 +211,8 @@ export class ForestFloor {
     const q = new THREE.Quaternion();
     const tint = new THREE.Color();
     const solidNow = all();
-    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean } = {}) => {
-      if (Math.abs(x) > edge || Math.abs(z) > edge || keepClear(x, z, 0.01)) return;
+    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean; green?: boolean } = {}) => {
+      if (Math.abs(x) > edge || Math.abs(z) > edge || (!opts.green && keepClear(x, z, 0.01))) return;
       const src = need(name).geometry;
       const yaw = range(0, 2 * Math.PI);
       // Laid on the slope of the ground as built (its triangles, not the curve they sample, which
@@ -227,7 +233,8 @@ export class ForestFloor {
       const col = g.getAttribute('color') as THREE.BufferAttribute;
       const dim = 1 - range(0, k);
       for (let i = 0; i < col.count; i++) col.setXYZ(i, col.getX(i) * tint.r * dim, col.getY(i) * tint.g * dim, col.getZ(i) * tint.b * dim);
-      const key = `${opts.near ? 'n' : 'f'}${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      const tile = opts.green ? GREEN_TILE : TILE;
+      const key = `${opts.green ? 'g' : opts.near ? 'n' : 'f'}${Math.floor(x / tile)},${Math.floor(z / tile)}`;
       const list = pieces.get(key) ?? [];
       list.push(g);
       pieces.set(key, list);
@@ -333,37 +340,101 @@ export class ForestFloor {
     }
     // The thick of it, only drawn close up: a carpet of leaves and leaf bits over the soil
     // everywhere under the trees, small twig ends and grit between, all lying in the lumps of the ground.
+    /** Where wandering-jew carpets the ground: patches in the damp shade at the wood's edge and under its trees. */
+    const carpetAt = (x: number, z: number) =>
+      smoothstep(0.3, 0.6, valueNoise(x / 0.6 + 17, z / 0.6 + 29, 92)) * smoothstep(0.1, 0.5, woods(x, z) + 0.25 * (1 - forestLight(x, z)));
     const chips = named('chip_');
     for (let i = 0; i < 160000; i++) {
       const x = range(-edge, edge);
       const z = range(-edge, edge);
       const c = canopy(x, z);
       if (c < 0.1 || rand() > c || !bare(x, z, 0.006)) continue;
+      // Under a thick carpet of creepers the leaf bits would never be seen.
+      if (carpetAt(x, z) > 0.7) continue;
       const kind = rand();
       if (kind < 0.93) put(pick(chips), x, z, range(0.6, 1.5), { tilt: true, shade: 0.35, lift: rand() * 0.0025, near: true });
       else if (kind < 0.97) put('twig_3', x, z, range(0.4, 0.9), { shade: 0.2, near: true });
       else put(pick(pebbles), x, z, range(0.003, 0.007), { sink: 0.4, shade: 0.15, near: true });
+    }
+
+    // The green ground. Nowhere in the highlands is there lawn: in the open and at the wood's edge a
+    // rough sward of clumped grasses at every height, dead straw matted in among them, bare soil
+    // between where the ground's paint says so, flat weeds; in the wood's shade and its sunny gaps,
+    // carpets of creeping wandering-jew and Scalesia seedlings coming up through the leaves.
+    const swards = ['sward_0', 'sward_1', 'sward_2'];
+    const creepers = named('creeper_');
+    const rosettes = named('rosette_');
+    const seedlings = named('seedling_');
+    // Bare soil as the ground is painted (redder than green), looked up from its nearest vertex.
+    const soilCells = new Map<string, number>();
+    if (ground) {
+      const pos = ground.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const col = ground.geometry.getAttribute('color') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const key = `${Math.floor(pos.getX(i) / 0.04)},${Math.floor(pos.getZ(i) / 0.04)}`;
+        soilCells.set(key, Math.max(soilCells.get(key) ?? 0, smoothstep(-0.02, 0.07, col.getX(i) - col.getY(i))));
+      }
+    }
+    const paintedSoil = (x: number, z: number) => soilCells.get(`${Math.floor(x / 0.04)},${Math.floor(z / 0.04)}`) ?? smoothstep(0.3, 0.6, valueNoise(x / 0.5 + 31, z / 0.5 - 17));
+    /** Ground green things can grow on: dry land, off the sand and the bare lava. */
+    const land = (x: number, z: number) => (1 - smoothstep(0.1, 0.5, sandCover(x, z))) * (1 - smoothstep(0.1, 0.5, lavaCover(x, z))) * smoothstep(WATER_Y + 0.01, WATER_Y + 0.04, built(x, z));
+    for (let i = 0; i < 100000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const g = land(x, z);
+      const pick1 = rand();
+      if (g < 0.05 || pick1 > g) continue;
+      const forest = woods(x, z);
+      const light = forestLight(x, z);
+      // The open: sward, thick where the patch noise says it grows well, gone on the ground's bare
+      // patches (where its paint is soil), thinning into the wood except in its gaps.
+      const soil = paintedSoil(x, z);
+      const vigour = smoothstep(-0.5, 0.6, valueNoise(x / 0.45 - 13, z / 0.45 + 4, 91));
+      const open = (1 - smoothstep(0.25, 0.8, forest)) + smoothstep(0.55, 0.9, light) * 0.5 * forest;
+      const carpet = carpetAt(x, z);
+      // The puzzle's ground (the trail, the fig tree's room) is trodden: short turf and the flat weeds
+      // that like trampled ground (plantains), nothing that would hide the way.
+      const worn = keepClear(x, z, 0.02);
+      const roll = rand();
+      const creep = worn ? 0 : carpet * 0.5;
+      const grass = Math.min(1 - creep, (worn ? 0.6 : 0.8) * Math.min(1, open) * (1 - 0.85 * soil) * (0.65 + 0.35 * vigour));
+      if (roll < creep) {
+        if (!bare(x, z, 0.02)) continue;
+        put(pick(creepers), x, z, range(0.9, 1.4), { shade: 0.2, green: true });
+      } else if (roll < creep + grass) {
+        if (!bare(x, z, 0.02)) continue;
+        const r2 = rand();
+        if (r2 < (worn ? 0.22 : 0.05)) put(pick(rosettes), x, z, range(0.7, 1.3), { shade: 0.15, green: true });
+        else if (r2 < 0.12 + 0.4 * soil) put('sward_3', x, z, range(0.7, 1.3), { shade: 0.15, green: true });
+        else put(worn ? 'sward_1' : pick(swards), x, z, (worn ? 0.7 : 0.7 + 0.35 * vigour) * range(0.8, 1.15), { shade: 0.22, green: true });
+      } else if (!worn && roll > 0.995 - 0.03 * forest * light) {
+        if (!bare(x, z, 0.02)) continue;
+        put(pick(seedlings), x, z, range(0.7, 1.4), { shade: 0.12, green: true });
+      }
     }
     for (const [key, list] of pieces) {
       const merged = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
       if (!merged) continue;
       merged.computeBoundingSphere();
-      const mesh = new THREE.Mesh(merged, litterMaterial);
+      const mesh = new THREE.Mesh(merged, key.startsWith('g') ? greenMaterial : litterMaterial);
       mesh.name = `litter-${key}`;
       mesh.receiveShadow = true;
       scene.add(mesh);
-      this.tiles.push({ mesh, reach: key.startsWith('n') ? NEAR_REACH : DRAW_REACH });
+      this.tiles.push({ mesh, reach: key.startsWith('n') ? NEAR_REACH : key.startsWith('g') ? GREEN_REACH : DRAW_REACH });
     }
 
-    if (ground) mossRings(ground, solidNow, woods);
+    if (ground) {
+      mossRings(ground, solidNow, woods);
+      trodden(ground, keepClear, land);
+    }
   }
 
   /** Show only the litter near the camera: past DRAW_REACH a leaf is a speck in the fog. */
   update(camera: THREE.Vector3) {
     for (const { mesh, reach } of this.tiles) {
       const c = mesh.geometry.boundingSphere!.center;
-      mesh.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < reach + TILE * 0.71;
+      mesh.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < reach + (reach === GREEN_REACH ? GREEN_TILE : TILE) * 0.71;
     }
   }
 }
@@ -371,10 +442,40 @@ export class ForestFloor {
 /** Litter: double-sided so a curled leaf's underside shows, inked lightly so the pieces don't turn to scribble. */
 const litterMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), side: THREE.DoubleSide });
 lineWeight(litterMaterial, 0.35);
+/** The green ground: inked more lightly still, or a sward of fine blades turns to black scribble. */
+const greenMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), side: THREE.DoubleSide });
+lineWeight(greenMaterial, 0.12);
 
 /** Colours of the ground round things standing in the wood. */
 const MOSS = new THREE.Color(0x4f6e2c);
 const DAMP = new THREE.Color(0x3b2f23);
+
+const TRODDEN = new THREE.Color(0x7c6447);
+
+/**
+ * The tortoise's trail and the puzzle's ground worn to bare soil, the way the giants' paths through
+ * the highland pasture are: ragged at the edges, grass still holding on in the middle here and there.
+ */
+function trodden(ground: THREE.Mesh, keepClear: (x: number, z: number, r: number) => boolean, land: (x: number, z: number) => number) {
+  const pos = ground.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const col = ground.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    if (!keepClear(x, z, 0.02)) continue;
+    const g = land(x, z);
+    if (g < 0.05) continue;
+    const ragged = valueNoise(x / 0.06 + 3, z / 0.06 - 7, 93);
+    const inner = keepClear(x, z, -0.02 + 0.03 * ragged) ? 1 : 0.35;
+    const tufts = smoothstep(0.35, 0.75, valueNoise(x / 0.1 - 9, z / 0.1 + 5, 94));
+    const k = g * inner * (1 - 0.6 * tufts) * 0.75;
+    if (k <= 0) continue;
+    c.fromBufferAttribute(col, i).lerp(TRODDEN, k);
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+}
 
 /**
  * Colour the ground round trunks, rocks and logs: a ring of moss at their feet, fading out over a few

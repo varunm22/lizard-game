@@ -30,6 +30,20 @@ vertex), each object lying on z = 0 at the origin:
   7 floats each (both ends in Blender axes, Z up, and a radius), as the fig tree's.
 - fungus_0: a little cluster of brown mushrooms on thin stems, ~2 cm across.
 
+The green ground (own generator, SEED + 3). Photos of the Santa Cruz highlands (iNaturalist, 2026-12)
+show no lawn anywhere: in the open and at the wood's edge a rough sward of grasses at every height,
+dead straw matted in among the green blades, broad-leaved weeds pressed flat; under the trees and in
+their gaps, carpets of creeping wandering-jew (Tradescantia, fleshy pointed leaves in two rows along
+a creeping stem), Scalesia seedlings and young ferns, the forest's leaves lying on and among them.
+
+- sward_0..3: a turf clump ~5-7 cm across: 25-40 thin blades, 0.5-3.5 cm (the highland pastures are
+  cropped short by tortoises and cattle), arching every way, some dead straw among the green;
+  sward_3 is mostly dead thatch lying flat.
+- creeper_0..2: a creeping Tradescantia stem, ~8-12 cm, along +X, its leaves alternate, fleshy,
+  pointed ovals 1.5-3 cm, glossy dark green, held up and out.
+- rosette_0/1: a flat weed rosette (plantain-like), 5-8 elliptical leaves ~2-4 cm, ribbed.
+- seedling_0/1: a Scalesia seedling, a thin stem 4-7 cm with a few toothed lance leaves at the top.
+
 Everything draws from its own generator (SEED), so nothing in props.glb changes.
 """
 
@@ -369,6 +383,157 @@ def fungus(rng):
     return mb
 
 
+GREEN = {
+    'blade': srgb('#5d7c33'),
+    'blade_light': srgb('#8fa048'),
+    'blade_dark': srgb('#3b5526'),
+    'blade_blue': srgb('#58764a'),
+    'straw': srgb('#b9a36a'),
+    'straw_grey': srgb('#9a8d68'),
+    'straw_dark': srgb('#7a6a46'),
+    'creeper': srgb('#264a24'),
+    'creeper_light': srgb('#3f6e30'),
+    'creeper_sheen': srgb('#7fa060'),
+    'creeper_stem': srgb('#6f7f45'),
+    'weed': srgb('#4a7034'),
+    'weed_light': srgb('#7a9a4a'),
+    'seedling': srgb('#6b8f3d'),
+    'seedling_dark': srgb('#4a6b2e'),
+}
+
+
+def blade(mb, rng, root, length, width, yaw, droop, col_base, col_tip):
+    """One grass blade: a narrow strip from `root`, rising and arching over by `droop` (0 straight up,
+    1 bowed over to lie along the ground), tapering to a point; three triangles, or one if short."""
+    dirx, diry = math.cos(yaw), math.sin(yaw)
+    side = Vector((-diry, dirx, 0.0)) * width * 0.5
+    pts = []
+    for t in (0.0, 0.5, 1.0):
+        a = droop * t * math.pi * 0.5
+        # Up first, bending over toward its tip.
+        h = length * (math.sin(math.pi * 0.5 - a * 0.9) * t * 0.9 + 0.1 * t)
+        r = length * t * (0.15 + math.sin(a) * 0.85)
+        pts.append(Vector((root.x + dirx * r, root.y + diry * r, root.z + max(0.0004, h))))
+    a0 = mb.vert(pts[0] - side, col_base)
+    a1 = mb.vert(pts[0] + side, col_base)
+    if length < 0.012:
+        # A short blade is one triangle: no one sees it bend.
+        mb.face(a0, a1, mb.vert(pts[2], col_tip))
+        return
+    m0 = mb.vert(pts[1] - side * 0.7, mix(col_base, col_tip, 0.5))
+    m1 = mb.vert(pts[1] + side * 0.7, mix(col_base, col_tip, 0.5))
+    tip = mb.vert(pts[2], col_tip)
+    mb.face(a0, a1, m1, m0)
+    mb.face(m0, m1, tip)
+
+
+def sward(rng, n, radius, dead, tall, thatch=False):
+    """A clump of rough sward: blades rising from all over a small patch, most from a denser middle,
+    short and long mixed, arching every way, dead straw among them (or, thatch, mostly dead and
+    lying flat)."""
+    mb = MeshBuilder()
+    for _ in range(n):
+        r = radius * rng.random() ** 0.7
+        a = rng.uniform(0, 2 * math.pi)
+        root = Vector((math.cos(a) * r, math.sin(a) * r, 0.0))
+        is_dead = rng.random() < dead
+        length = tall * rng.uniform(0.25, 1.0) ** 1.4 * (0.8 if is_dead else 1.0)
+        # Blades lean out from the clump's middle, give or take.
+        yaw = a + rng.uniform(-1.0, 1.0)
+        droop = rng.uniform(0.75, 1.0) if (is_dead or thatch) else rng.uniform(0.1, 0.75) ** 1.3
+        width = rng.uniform(0.0026, 0.0042) * (1.2 if is_dead else 1.0)
+        if is_dead:
+            base = mix(GREEN['straw_dark'], GREEN['straw_grey'], rng.random())
+            tip = mix(GREEN['straw'], GREEN['straw_grey'], rng.random() * 0.5)
+        else:
+            base = mix(GREEN['blade_dark'], GREEN['blade'], rng.random())
+            tip = mix(GREEN['blade'], GREEN['blade_light'] if rng.random() < 0.6 else GREEN['blade_blue'], rng.random())
+            if rng.random() < 0.15:
+                tip = mix(tip, GREEN['straw'], 0.7)  # browning tip
+        blade(mb, rng, root, length, width, yaw, droop, base, tip)
+    # Lit like the ground it covers: thin blades shaded by their own faces flicker between the bands.
+    mb.normals = {i: Vector((0.0, 0.0, 1.0)) for i in range(len(mb.verts))}
+    return mb
+
+
+def flat_leaf(mb, rng, base, yaw, length, width, rise, col, col_edge, col_rib, pitch=0.0):
+    """A small fleshy leaf from `base` along `yaw`: a pointed oval in six points round a raised
+    middle, six triangles, lifted at `pitch` and its sides cupped up a little."""
+    d = Vector((math.cos(yaw), math.sin(yaw), 0.0))
+    s = Vector((-d.y, d.x, 0.0))
+    up = Vector((0, 0, 1))
+    def at(t, v):
+        # Along the leaf, rising by pitch, cupped at the sides, the tip lifted by `rise`.
+        return base + d * (length * t) + s * (width * v) + up * (length * t * pitch + abs(v) * width * 0.35 + rise * t * t)
+    tip = mb.vert(at(1.0, 0.0), col_edge)
+    stem = mb.vert(at(0.0, 0.0), col_rib)
+    l1, l2 = mb.vert(at(0.28, -0.47), col_edge), mb.vert(at(0.66, -0.4), col_edge)
+    r1, r2 = mb.vert(at(0.28, 0.47), col_edge), mb.vert(at(0.66, 0.4), col_edge)
+    mid = mb.vert(at(0.45, 0.0) + up * width * 0.12, mix(col, col_rib, 0.3))
+    ring = [stem, r1, r2, tip, l2, l1]
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        mb.face(a, b, mid)
+
+
+def creeper(rng, length, nodes):
+    """Wandering-jew creeping along the ground: a low stem along +X, wavering, a fleshy pointed leaf
+    at each node, alternate sides, angled up and forward; leaves near the growing tip smaller and
+    paler, older ones darker; a few nodes have a pair."""
+    mb = MeshBuilder()
+    pts = []
+    y = 0.0
+    for k in range(nodes + 1):
+        t = k / nodes
+        y += rng.uniform(-0.006, 0.006)
+        pts.append(Vector((length * t, y, 0.002 + 0.004 * math.sin(math.pi * t))))
+    # The stem as a thin strip.
+    for a, b in zip(pts, pts[1:]):
+        w = Vector((0, 0.0009, 0))
+        mb.face(mb.vert(a - w, GREEN['creeper_stem']), mb.vert(a + w, GREEN['creeper_stem']), mb.vert(b + w, GREEN['creeper_stem']), mb.vert(b - w, GREEN['creeper_stem']))
+    for k, p in enumerate(pts[1:], start=1):
+        t = k / nodes
+        side = 1 if k % 2 else -1
+        for extra in ((0,) if rng.random() < 0.7 else (0, 1)):
+            sd = side if extra == 0 else -side
+            yaw = sd * rng.uniform(0.6, 1.1) + rng.uniform(-0.2, 0.2)
+            L = rng.uniform(0.018, 0.03) * (1.0 - 0.4 * t ** 2)
+            col = mix(GREEN['creeper'], GREEN['creeper_light'], t * 0.8 + rng.uniform(-0.2, 0.2))
+            # Glossy: the raised middle of each leaf catches a paler sheen.
+            flat_leaf(mb, rng, p, yaw, L, L * rng.uniform(0.6, 0.72), L * 0.18, col, mix(col, GREEN['blade_dark'], 0.4), GREEN['creeper_sheen'], pitch=rng.uniform(0.1, 0.35))
+    return mb
+
+
+def rosette(rng, n, length):
+    """A broad-leaved weed pressed flat to the ground: leaves round a centre, overlapping, ribbed."""
+    mb = MeshBuilder()
+    turn = rng.uniform(0, 2 * math.pi)
+    for k in range(n):
+        yaw = turn + k * 2.4 + rng.uniform(-0.3, 0.3)
+        L = length * rng.uniform(0.6, 1.0)
+        col = mix(GREEN['weed'], GREEN['weed_light'], rng.random())
+        flat_leaf(mb, rng, Vector((0, 0, 0.0015 + 0.0004 * k)), yaw, L, L * rng.uniform(0.38, 0.5), L * 0.06, col, mix(col, GREEN['blade_dark'], 0.25), GREEN['weed_light'], pitch=rng.uniform(0.05, 0.2))
+    return mb
+
+
+def seedling(rng, height, leaves):
+    """A Scalesia seedling: a thin stem (two crossed strips), a few toothed lance leaves crowded at
+    the top, held out and up, the youngest in the middle standing nearly straight."""
+    mb = MeshBuilder()
+    lean = Vector((rng.uniform(-0.1, 0.1) * height, rng.uniform(-0.1, 0.1) * height, height))
+    for w in (Vector((0.0012, 0, 0)), Vector((0, 0.0012, 0))):
+        a, b = mb.vert(-w, GREEN['seedling_dark']), mb.vert(w, GREEN['seedling_dark'])
+        c, d = mb.vert(lean + w * 0.6, GREEN['seedling']), mb.vert(lean - w * 0.6, GREEN['seedling'])
+        mb.face(a, b, c, d)
+    turn = rng.uniform(0, 2 * math.pi)
+    for k in range(leaves):
+        yaw = turn + k * 2.4
+        L = height * rng.uniform(0.45, 0.7) * (0.6 if k == leaves - 1 else 1.0)
+        pitch = 0.4 + 0.25 * k / leaves + (1.2 if k == leaves - 1 else 0.0)
+        top = lean * (0.85 + 0.15 * k / leaves)
+        flat_leaf(mb, rng, top, yaw, L, L * 0.32, -L * 0.15, GREEN['seedling'], GREEN['seedling_dark'], GREEN['blade_light'], pitch=pitch)
+    return mb
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rng = random.Random(SEED)
@@ -410,6 +575,17 @@ def main():
     for i, (length, r0) in enumerate(((0.3, 0.016), (0.22, 0.012), (0.36, 0.019), (0.18, 0.01))):
         mb, caps = root(rrng, length, r0)
         objects.append(make_object(f'root_{i}', mb, mat, extras={'roots': caps}))
+    # The green ground, from its own generator, so every piece above stays as it was.
+    grng = random.Random(SEED + 3)
+    for i, (n, radius, dead, tall) in enumerate(((44, 0.03, 0.2, 0.028), (30, 0.024, 0.12, 0.02), (48, 0.034, 0.3, 0.036))):
+        objects.append(make_object(f'sward_{i}', sward(grng, n, radius, dead, tall), mat))
+    objects.append(make_object('sward_3', sward(grng, 18, 0.032, 0.85, 0.03, thatch=True), mat))
+    for i, (length, nodes) in enumerate(((0.1, 8), (0.08, 6), (0.12, 9))):
+        objects.append(make_object(f'creeper_{i}', creeper(grng, length, nodes), mat))
+    for i, (n, length) in enumerate(((6, 0.03), (8, 0.024))):
+        objects.append(make_object(f'rosette_{i}', rosette(grng, n, length), mat))
+    for i, (height, leaves) in enumerate(((0.055, 4), (0.04, 3))):
+        objects.append(make_object(f'seedling_{i}', seedling(grng, height, leaves), mat))
     for i, obj in enumerate(objects):
         obj.location.x = i * 1.2
 

@@ -118,8 +118,8 @@ function slopeAt(x: number, z: number): number {
 }
 
 /** Dry-season grass and red-brown volcanic soil in the clearing. */
-const GRASS = new THREE.Color(0xa7ae62);
-const DRY = new THREE.Color(0x8f9a50);
+const GRASS = new THREE.Color(0x7f8c45);
+const DRY = new THREE.Color(0x8e8a52);
 const SOIL = new THREE.Color(0x8d6b4b);
 /** Leaf litter under the trees. */
 const LITTER = new THREE.Color(0x5e4b35);
