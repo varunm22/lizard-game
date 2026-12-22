@@ -79,6 +79,8 @@ test('the bull warns a lizard on his beach, then charges: standing still it is h
     const reared = g.sealions().bull.state;
     // Running off up the beach until he gives up (at most his 6 s charge).
     for (let i = 0; i < 90 && ['rear', 'charge'].includes(g.sealions().bull.state); i++) steps(0.1, { move: { x: 0, y: 1 }, run: true });
+    // The goals are looked at before the sea lions move, so a dodge ticks on the next step.
+    g.advance(1);
     const p = g.player();
     return { hit, reared, dodge: g.sealions().bull, off: !g.onBullStretch(p.x, p.z), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
   });
