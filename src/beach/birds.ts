@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGltf } from '../render/gltf';
 import { toonify } from '../render/toon';
-import { FreeRig, turn } from '../render/freePose';
+import { aimFlat, FreeRig, turn } from '../render/freePose';
 import { WATER_Y } from '../world/shore';
 import { terrainHeight } from '../world/terrain';
 import type RAPIER from '@dimforge/rapier3d';
 import { SolidBody } from '../creatures/solidBody';
 import { CORMORANT_ROCKS, PENGUIN_ROCKS, SWIM_LOOPS } from './layout';
+import { DISPLAY_TIME, GIFT_REACH, Seaweed } from './seaweed';
+import type { Nest } from './nest';
+
+const UP = new THREE.Vector3(0, 1, 0);
+/** Scratch for the cormorant's gift (`v` holds the lizard's feet through a step). */
+const g = new THREE.Vector3();
 
 /** The lizard swimming this near (m) a swimming bird counts as swimming with it. */
 export const WITH = 0.35;
@@ -38,23 +44,25 @@ const TRIPS = {
     outTime: 0.5,
     outHop: 0.05,
     /** Dives on the way round: this long under (s), every so often (s). */
-    dive: 3,
-    diveEvery: 7,
+    dive: 5,
+    diveEvery: 7.5,
   },
   cormorant: {
     walk: 0.06,
     swim: 0.12,
     float: CORMORANT_FLOAT,
     ashore: 14,
-    sea: 30,
+    sea: 34,
     /** In: it leans out over the edge and slides in breast first. */
     inTime: 0.9,
     inHop: 0.004,
     /** Out: it swims up to the rock and scrambles up it, wings half open for balance. */
     outTime: 0.9,
     outHop: 0.02,
-    dive: 4.5,
-    diveEvery: 9,
+    /** A forager's dives: long ones down among the rocks, with only a few seconds' breather at the
+     * surface between (a cormorant spends most of a foraging bout under water). */
+    dive: 8,
+    diveEvery: 10.5,
   },
 } as const;
 type Species = keyof typeof TRIPS;
@@ -63,6 +71,16 @@ const DRY_TIME = 12;
 
 const q = new THREE.Quaternion();
 const v = new THREE.Vector3();
+const I = new THREE.Quaternion();
+const qb = new THREE.Quaternion();
+/** Each bird's body along its length at rest (model space): what a bank rolls it about. */
+const PENGUIN_AXIS = new THREE.Vector3(0, 0.068, 0.008).normalize();
+const CORMORANT_AXIS = new THREE.Vector3(0, 0.04, 0.042).normalize();
+const wingTo = new THREE.Vector3();
+const wingUp = new THREE.Vector3();
+/** A cormorant's wings at rest (model space, from assets-src/cormorant.py): along each, and its outer face. */
+const WING_REST = { _L: new THREE.Vector3(0.005, -0.02, -0.028), _R: new THREE.Vector3(-0.005, -0.02, -0.028) };
+const WING_FACE = { _L: new THREE.Vector3(1, 0.15, -0.05).normalize(), _R: new THREE.Vector3(-1, 0.15, -0.05).normalize() };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (k: number) => k * k * (3 - 2 * k);
 
@@ -96,10 +114,17 @@ class Bird {
   balance = 0;
   /** A cormorant holding its wings out to dry. */
   drying = false;
+  /** A cormorant displaying over a gift of seaweed at its nest (0..1). */
+  courting = 0;
   /** Its feet's stroke, in cycles (the fraction is where in the stroke it is), and on a dive whether
    * it is heading down (1) or up (-1). */
   kick = 0;
   dip = 0;
+  /** Swimming: banked into its turn (radians, left side up +) and climbing (radians, nose up +), from how it's actually moving. */
+  bank = 0;
+  climb = 0;
+  /** A cormorant's leap into a dive: 1 as it springs up and over, easing to 0 as it goes under. */
+  plunge = 0;
   /** Its body, neck and head as the lizard bumps into them (wings, flippers, feet and tail left out). */
   solid!: SolidBody;
 
@@ -140,6 +165,9 @@ class Trip {
   private a = Math.PI;
   private diveLeft = 0;
   private nextDive: number;
+  /** Room to wander off its line under water (0..1), eased so it never jumps when rock comes near. */
+  private room = 1;
+  private last = new THREE.Vector3();
 
   constructor(
     readonly bird: Bird,
@@ -148,7 +176,7 @@ class Trip {
     start: number,
   ) {
     this.t = start;
-    this.nextDive = TRIPS[species].diveEvery * 0.6;
+    this.nextDive = species === 'cormorant' ? 1.5 : TRIPS[species].diveEvery * 0.6;
   }
 
   /** Find the way down to the water from its rock, and a loop out to sea clear of rock. */
@@ -229,6 +257,11 @@ class Trip {
     let walking = 0;
     b.pitch = null;
     b.balance = 0;
+    if (this.state !== 'sea') {
+      b.bank *= Math.exp(-6 * dt);
+      b.climb *= Math.exp(-6 * dt);
+      b.plunge = 0;
+    }
     switch (this.state) {
       case 'ashore':
         b.swim = 0;
@@ -292,16 +325,41 @@ class Trip {
         const zoom = (1 + (cormorant ? 2 : 1.4) * u) * (1 + 0.6 * u * surge);
         this.a += ((sp.swim * zoom) / r) * dt;
         const p = this.onLoop(this.a);
-        // Hunting about under water: swinging from side to side off its line and rising and falling,
-        // where the water's open enough.
-        const swing = Math.sin(this.t * 1.4);
-        const floatAt = sp.float + (DIVE_DEPTH - sp.float) * u * (0.85 + 0.15 * Math.sin(this.t * 0.9));
-        let off = 0.08 * u * swing;
-        const ox = Math.cos(p.yaw) * off;
-        const oz = -Math.sin(p.yaw) * off;
-        if (off && surface(p.x + ox, p.z + oz) > WATER_Y - floatAt - 0.015) off = 0;
-        b.yaw = p.yaw + (off ? 0.45 * u * Math.cos(this.t * 1.4) : 0);
-        b.pos.set(p.x + (off ? ox : 0), WATER_Y - floatAt, p.z + (off ? oz : 0));
+        // Hunting about under water: meandering off its line in long smooth curves and rising and
+        // falling, where the water's open enough. Its heading, bank and climb come from how it
+        // actually moves, so it turns, rolls into its turns and noses up and down as one.
+        const t = this.t;
+        const meander = Math.sin(t * 0.83) * 0.7 + Math.sin(t * 2.1 + 1.3) * 0.3;
+        const floatAt = sp.float + (DIVE_DEPTH - sp.float) * u * (0.8 + 0.2 * Math.sin(t * 0.67 + 0.4));
+        const off0 = 0.09 * u * meander;
+        const ox = Math.cos(p.yaw);
+        const oz = -Math.sin(p.yaw);
+        // Room is judged well out past where it would go, and a little ahead along its loop, so it has
+        // eased back onto its line before rock gets under it; and it never goes over rock regardless.
+        const clear = (d: number) => surface(p.x + ox * d, p.z + oz * d) < WATER_Y - floatAt - 0.02;
+        const ahead = this.onLoop(this.a + 0.25 * Math.sign(sp.swim));
+        const open = clear(off0 * 2) && surface(ahead.x + ox * off0 * 2, ahead.z + oz * off0 * 2) < WATER_Y - floatAt - 0.02;
+        this.room += ((open ? 1 : 0) - this.room) * (1 - Math.exp(-4 * dt));
+        let off = off0 * this.room;
+        if (off && !clear(off)) off = clear(off * 0.5) ? off * 0.5 : 0;
+        this.last.copy(b.pos);
+        b.pos.set(p.x + ox * off, WATER_Y - floatAt, p.z + oz * off);
+        // Deep, it skims over the bottom where it shelves up rather than swimming into it.
+        b.pos.y = Math.max(b.pos.y, Math.min(WATER_Y - sp.float, surface(b.pos.x, b.pos.z) + 0.012));
+        // A cormorant springs up and forward to dive, arching over headfirst.
+        if (cormorant) {
+          b.plunge = this.diveLeft > sp.dive - 0.55 ? Math.sin(((sp.dive - this.diveLeft) / 0.55) * Math.PI) : 0;
+          b.pos.y += 0.018 * Math.max(0, b.plunge) * (1 - u);
+        }
+        const vx = b.pos.x - this.last.x;
+        const vz = b.pos.z - this.last.z;
+        const vy = b.pos.y - this.last.y;
+        const flat = Math.hypot(vx, vz);
+        const yaw = flat > 1e-6 ? Math.atan2(vx, vz) : p.yaw;
+        const turnRate = wrap(yaw - b.yaw) / dt;
+        b.yaw = yaw;
+        b.bank += (Math.max(-0.8, Math.min(0.8, -turnRate * 0.28)) * (0.3 + 0.7 * u) - b.bank) * (1 - Math.exp(-6 * dt));
+        b.climb += (Math.max(-0.6, Math.min(0.6, Math.atan2(vy, flat + 1e-6))) * u - b.climb) * (1 - Math.exp(-6 * dt));
         const home = Math.abs(wrap(this.a - Math.PI)) < 0.03;
         if (this.t > sp.sea && home && this.diveLeft <= 0 && b.under < 0.05) this.go('out');
         break;
@@ -369,9 +427,14 @@ function waterNear(x: number, z: number, depth: number): { x: number; z: number 
 export class Birds {
   readonly penguins: Bird[] = [];
   readonly cormorants: Bird[] = [];
-  /** The lizard has swum beside a penguin, and a cormorant. */
+  /** The lizard has swum beside a penguin. */
   nearPenguin = false;
-  nearCormorant = false;
+  /** The penguins' eggs the lizard can guard from a crab (`nest.ts`). */
+  nest: Nest | null = null;
+  /** The drift seaweed the lizard can bring a cormorant, for its nest (`seaweed.ts`). */
+  seaweed: Seaweed | null = null;
+  /** The cormorant's bill at rest, from its feet (model space, before its turn). */
+  private bill = new THREE.Vector3();
   private time = 0;
   /** A penguin and a cormorant that go to sea and come back. */
   readonly trips: Trip[] = [];
@@ -394,6 +457,18 @@ export class Birds {
     CORMORANT_ROCKS.forEach((c, i) => this.cormorants.push(this.add(cormorant, scene, 5 + i, c.x, c.z, c.yaw)));
     for (const b of this.penguins) b.solid = SolidBody.fitted(world, b.root, PENGUIN_SOLID);
     for (const b of this.cormorants) b.solid = SolidBody.fitted(world, b.root, CORMORANT_SOLID);
+    this.cormorants[0].drying = true;
+    // Where its bill is, standing, for carrying the seaweed in it.
+    const c = this.cormorants[0].root;
+    c.updateMatrixWorld(true);
+    const head = c.getObjectByName('head');
+    if (head) {
+      head.getWorldPosition(this.bill).sub(c.position);
+      this.bill.applyAxisAngle(new THREE.Vector3(0, 1, 0), -c.rotation.y);
+      // The bill's tip, ahead of the head bone and a little down.
+      this.bill.z += 0.02;
+      this.bill.y -= 0.005;
+    } else this.bill.set(0, 0.08, 0.03);
     this.follow();
     this.trips.push(new Trip(this.penguins[0], 'penguin', PENGUIN_ROCKS[0], 6), new Trip(this.cormorants[1], 'cormorant', CORMORANT_ROCKS[1], 2));
   }
@@ -448,16 +523,90 @@ export class Birds {
     const p = this.penguins[1];
     p.begin();
     p.t += dt;
-    for (const trip of this.trips) trip.step(dt, this.surface);
-    this.cormorants[0].begin();
-    this.cormorants[0].t += dt;
-    this.cormorants[0].drying = true;
+    for (const trip of this.trips) if (!this.taking(trip.bird)) trip.step(dt, this.surface);
+    this.stepGift(dt);
     if (lizard) {
       const near = (b: Bird) => b.swim > 0.5 && Math.hypot(b.pos.x - lizard.x, b.pos.z - lizard.z) < WITH;
       if (this.penguins.some(near)) this.nearPenguin = true;
-      if (this.cormorants.some(near)) this.nearCormorant = true;
     }
     this.follow();
+  }
+
+  /** Busy with the seaweed: coming for it, carrying it, displaying over it, or walking back to its rock after. */
+  private taking(b: Bird): boolean {
+    const w = this.seaweed;
+    return !!w && w.state !== 'adrift' && b === this.cormorants[w.to] && !(w.state === 'nest' && this.settled);
+  }
+  /** Back on its rock after giving its display. */
+  private settled = false;
+
+  /**
+   * The cormorants and the drift seaweed. Brought near enough to either as it stands on its rock, it
+   * folds its wings, walks down to the water's edge nearest the clump, takes it in its bill, carries it
+   * back to its nest by the rock, lays it down and displays over it (neck snaking, wings half spread),
+   * then goes back to what it was doing.
+   */
+  private stepGift(dt: number) {
+    const w = this.seaweed;
+    if (w?.state === 'adrift') {
+      this.settled = false;
+      // The nearer one ashore to take it (the other of them comes and goes from the sea).
+      let best = GIFT_REACH;
+      let to = -1;
+      for (const [i, b] of this.cormorants.entries()) {
+        const trip = this.trips.find((t) => t.bird === b);
+        const d = Math.hypot(w.pos.x - b.pos.x, w.pos.z - b.pos.z);
+        if ((!trip || trip.state === 'ashore') && w.near(b.pos) && d < best) [best, to] = [d, i];
+      }
+      if (to >= 0) w.take(to, this.cormorants[to].pos);
+    }
+    let carried: THREE.Vector3 | null = null;
+    for (const [i, b] of this.cormorants.entries()) {
+      const taking = this.taking(b);
+      // Coming and going from the sea, its trip steps it.
+      if (!taking && this.trips.some((t) => t.bird === b)) {
+        b.courting *= Math.exp(-4 * dt);
+        continue;
+      }
+      b.begin();
+      b.t += dt;
+      b.drying = !taking;
+      let walking = false;
+      if (taking && w) {
+        const home = CORMORANT_ROCKS[i];
+        const walk = (x: number, z: number) => {
+          const dx = x - b.pos.x;
+          const dz = z - b.pos.z;
+          const d = Math.hypot(dx, dz);
+          const step = Math.min(d, Seaweed.walk * dt);
+          if (d > 1e-4) b.yaw += wrap(Math.atan2(dx, dz) - b.yaw) * Math.min(1, 8 * dt);
+          b.pos.x += (dx / (d || 1)) * step;
+          b.pos.z += (dz / (d || 1)) * step;
+          b.pos.y = this.surface(b.pos.x, b.pos.z);
+          b.stride += step;
+          walking = d > 0.003;
+          return d - step < 0.003;
+        };
+        if (w.state === 'fetch') {
+          if (walk(w.pick.x, w.pick.z) && w.t > 0.3) w.advance();
+        } else if (w.state === 'carry') {
+          if (walk(w.nest.x, w.nest.z) && w.t > 0.4) {
+            w.advance();
+            b.yaw = Math.atan2(home.x - w.nest.x, home.z - w.nest.z) + Math.PI;
+          }
+        } else if (w.state === 'display') {
+          if (w.t > DISPLAY_TIME) w.advance();
+        } else if (walk(home.x, home.z)) {
+          b.yaw += wrap(home.yaw - b.yaw) * Math.min(1, 3 * dt);
+          if (Math.abs(wrap(home.yaw - b.yaw)) < 0.05) this.settled = true;
+        }
+        // Its bill, for the clump carried in it.
+        if (w.state === 'carry') carried = g.copy(this.bill).applyAxisAngle(UP, b.yaw).add(b.pos);
+      }
+      b.walk += ((walking ? 1 : 0) - b.walk) * (1 - Math.exp(-8 * dt));
+      b.courting += ((taking && w?.state === 'display' ? 1 : 0) - b.courting) * (1 - Math.exp(-4 * dt));
+    }
+    w?.step(dt, carried);
   }
 
   /** Every bird's solid body to where this step put it (in its last drawn pose). */
@@ -491,10 +640,11 @@ export class Birds {
     const lean = -0.12 - 0.04 * Math.sin(t * 0.7) * (1 - wk) - 0.08 * wk;
     const kick = b.kick * Math.PI * 2;
     // Diving it points down going under and up coming back.
-    let pitch = sw ? -Math.PI / 2 + 0.12 + 0.03 * Math.sin(kick) * (1 - b.under) - 0.45 * b.dip * b.under : lean;
+    let pitch = sw ? -Math.PI / 2 + 0.12 + 0.03 * Math.sin(kick) * (1 - b.under) - 0.25 * b.dip * b.under + b.climb + 0.04 * Math.sin(kick * 1.5) * b.under : lean;
     if (b.pitch !== null) pitch = b.pitch;
     const diving = b.pitch !== null && b.pitch < -0.6;
-    rig.chain('body', null, turn(q, pitch, 0.1 * rock, sw ? 0.05 * Math.sin(t * 3) * (1 - b.under) : 0.17 * rock));
+    // A bank rolls it about its own long axis, applied before the pitch that lays it along the water.
+    rig.chain('body', null, turn(q, pitch, 0.1 * rock, sw ? 0.05 * Math.sin(t * 3) * (1 - b.under) : 0.17 * rock).multiply(qb.setFromAxisAngle(PENGUIN_AXIS, sw ? b.bank : 0)));
     const look = sw ? 0.2 * Math.sin(t * 0.8) * (1 - b.under) : 0.9 * Math.sin(t * 0.45) * Math.abs(Math.sin(t * 0.21)) * (1 - wk);
     // Head: up out of the water swimming, along the body under it or hopping in and leaping out.
     const headUp = diving ? 0.1 : sw ? Math.PI / 2 + 0.25 - (Math.PI / 2 + 0.1) * b.under : -lean * 0.5 + 0.08 * Math.sin(t * 1.3) * (1 - wk);
@@ -531,19 +681,23 @@ export class Birds {
     // a recovery forward. Under water the body rides a little nose down, more so in the stroke.
     const f = b.kick % 1;
     const stroke = f < 0.25 ? Math.sin((f / 0.25) * Math.PI) : 0;
-    let pitch = sw ? -0.9 + 0.025 * Math.sin(t * 2.2) * (1 - u) - u * (0.18 + 0.1 * stroke + 0.55 * b.dip) : 0.05 * Math.sin(t * 0.5) * (1 - wk) - 0.12 * wk + 0.04 * Math.abs(step);
+    let pitch = sw ? -0.9 + 0.025 * Math.sin(t * 2.2) * (1 - u) - u * (0.18 + 0.1 * stroke + 0.3 * b.dip) + b.climb - 0.9 * Math.max(0, b.plunge) : 0.05 * Math.sin(t * 0.5) * (1 - wk) - 0.12 * wk + 0.04 * Math.abs(step);
     if (b.pitch !== null) pitch = b.pitch;
     // Leaning out to slide in (not scrambling out, wings open), the neck reaches forward.
     const reaching = b.pitch !== null && b.balance < 0.01 ? Math.min(1, Math.max(0, -(b.pitch + 0.15) / 0.75)) : 0;
-    rig.chain('body', null, turn(q, pitch, 0, 0.07 * step));
+    rig.chain('body', null, turn(q, pitch, 0, 0.07 * step).multiply(qb.setFromAxisAngle(CORMORANT_AXIS, sw ? b.bank : 0)));
     // Neck: an S held up out of the water swimming (the bill tilted a little up), stretched out along
     // the body diving or sliding in; standing, an S that turns and looks about; walking, pumping.
     const swimNeck = sw ? 1 : reaching;
     const neck1 = (0.1 * Math.sin(t * 0.6) * (1 - wk) + 0.12 * Math.sin(ph * 2) * wk) * (1 - swimNeck) + swimNeck * (0.9 + 0.04 * Math.sin(t * 2.2 + 0.8) - 1.32 * Math.max(u, reaching * 0.8));
     const neck2 = (-0.1 + 0.08 * Math.sin(t * 0.6 + 1)) * (1 - swimNeck) + swimNeck * (-0.15 + 0.38 * Math.max(u, reaching));
-    const turnNeck = 0.4 * Math.sin(t * 0.33) * (1 - wk) * (1 - u) * (sw ? 0.5 : 1);
-    rig.chain('neck1', 'body', turn(q, neck1, 0));
-    rig.chain('neck2', 'neck1', turn(q, neck2, turnNeck));
+    // Under water the neck leads into its turns (the bank says which way) and sweeps for prey.
+    const turnNeck = 0.4 * Math.sin(t * 0.33) * (1 - wk) * (1 - u) * (sw ? 0.5 : 1) + u * (-0.5 * b.bank + 0.12 * Math.sin(t * 1.7));
+    // Displaying over its gift: the neck snakes, swaying in a slow S, the head thrown back now and then.
+    const ct = b.courting;
+    const snake = Math.sin(t * 3.1);
+    rig.chain('neck1', 'body', turn(q, neck1 * (1 - ct) + ct * (0.35 + 0.25 * snake), ct * 0.35 * Math.sin(t * 1.55)));
+    rig.chain('neck2', 'neck1', turn(q, neck2 * (1 - ct) + ct * (-0.45 - 0.3 * snake), turnNeck * (1 - ct) - ct * 0.35 * Math.sin(t * 1.55)));
     // (Under water the head keeps pointing ahead as the body tilts with each stroke.)
     const head = (0.15 * Math.sin(t * 0.9) * (1 - wk)) * (1 - swimNeck) + swimNeck * (0.42 + 0.68 * Math.max(u, reaching) + 0.1 * u * stroke);
     rig.chain('head', 'neck2', turn(q, head, 0.5 * Math.sin(t * 0.27) * (1 - wk) * (1 - u) * (sw ? 0.4 : 1)));
@@ -552,10 +706,17 @@ export class Birds {
     for (const [s, side] of [['_L', 1], ['_R', -1]] as const) {
       // Wings: folded tight (they're no use in the water), half open for balance scrambling out,
       // held out from the sides to dry, shivered now and then.
-      const shiver = b.drying ? 0.06 * Math.sin(t * 7) * Math.max(0, Math.sin(t * 0.4)) : 0;
-      if (b.drying) rig.chain('wing' + s, 'body', turn(q, 0.95 + shiver, -side * (1.2 + shiver), side * 0.5));
-      else if (b.balance > 0.01) rig.chain('wing' + s, 'body', turn(q, 0.45 * b.balance, -side * 0.8 * b.balance, side * 0.3 * b.balance));
-      else rig.chain('wing' + s, 'body', q.identity());
+      // Spread to dry, the stubs are held straight out from the shoulders, a little back and
+      // drooping, their upper side turned back to the sun; now and then they shiver.
+      const shiver = b.drying ? 0.08 * Math.sin(t * 9) * Math.max(0, Math.sin(t * 0.4)) ** 4 : 0;
+      const open = b.drying ? 1 : Math.max(b.balance, b.courting * (0.8 + 0.12 * Math.sin(t * 9)));
+      if (open > 0.01) {
+        const droop = b.drying ? 0.32 + 0.05 * Math.sin(t * 0.7 + side) : 0.6;
+        wingTo.set(side, -droop + shiver, -0.35 - 0.25 * (1 - open));
+        wingUp.set(-side * 0.25, 0.35, -1);
+        aimFlat(q, WING_REST[s], WING_FACE[s], wingTo, wingUp);
+        rig.chain('wing' + s, 'body', q.slerp(I, 1 - open));
+      } else rig.chain('wing' + s, 'body', q.identity());
       // Feet: swimming, both kick back together behind it (cormorants swim with their feet);
       // walking, stepping one then the other.
       const back = f < 0.25 ? ease(f / 0.25) : f < 0.72 ? 1 : 1 - ease((f - 0.72) / 0.28);

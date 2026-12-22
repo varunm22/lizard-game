@@ -28,8 +28,9 @@ import rockUrl from '../assets/tunnels.glb?url';
 import lightUrl from '../assets/tunnels-light.bin?url';
 import owlUrl from '../assets/owl.glb?url';
 import whitetipUrl from '../assets/whitetip.glb?url';
-import sealionUrl from '../assets/sealion.glb?url';
+import seaLionsUrl from '../assets/sea-lions.glb?url';
 import { loadFreeRigKit } from '../render/freeRig';
+import { loadSeaLionKit } from '../beach/sealionBody';
 import { FINISH, lightAt, outside, setLight, START, START_Y, terrainOrUpper } from './layout';
 import { buildRock, buildSunbeams } from './rock';
 import { darkenGroundUnderRock, RockSection } from './section';
@@ -117,7 +118,7 @@ export async function tunnels() {
   const [owlKit, whitetipKit, sealionKit] = await Promise.all([
     loadFreeRigKit(owlUrl, 'Owl'),
     loadFreeRigKit(whitetipUrl, 'Whitetip'),
-    loadFreeRigKit(sealionUrl, 'SeaLion'),
+    loadSeaLionKit(seaLionsUrl),
   ]);
   const owls = new Owls(owlKit, scene, world);
   const sharks = new Sharks(whitetipKit, scene, world);

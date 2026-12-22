@@ -7,10 +7,12 @@ import { WATER_Y } from '../world/shore';
 import { terrainHeight } from '../world/terrain';
 import type { Birds } from './birds';
 import { beachLava, DISPLAY_ROCKS, shoreZ, START } from './layout';
-import type { Rivals } from './rivals';
+import type { ObjectiveView } from '../objective';
+import { OLD_ROCK, WARM_ENOUGH, type Rivals } from './rivals';
 import type { BeachPrey, SeaLions } from './sealions';
 
 export type RunState = 'ready' | 'running' | 'caught' | 'home';
+
 
 /** Down this long (s) before the lizard is put back. */
 export const CAUGHT_TIME = 2.5;
@@ -49,7 +51,7 @@ export class BeachRun {
   constructor(
     private player: PlayerController,
     private wounds: Wounds,
-    private vitals: Vitals,
+    readonly vitals: Vitals,
     private sealions: SeaLions,
     private rivals: Rivals,
     birds: Birds,
@@ -67,16 +69,10 @@ export class BeachRun {
       },
     };
     const specs: GoalSpec[] = [
-      { id: 'ashore', label: 'Come ashore on the beach', met: () => this.ashore !== null },
       { id: 'bull', label: "Dodge the bull's charge", met: () => sealions.dodged > 0 },
       { id: 'pup', label: 'Get nudged by a sea lion pup', met: () => sealions.nudges > 0 },
-      { id: 'penguin', label: 'Swim with a penguin', met: () => birds.nearPenguin },
-      { id: 'cormorant', label: 'Swim beside a flightless cormorant', met: () => birds.nearCormorant },
-      { id: 'display', label: 'Out-display a rival male', met: () => rivals.outDisplayed > 0 },
-      { id: 'shove', label: 'Win a shoving match', met: () => rivals.shoveWins > 0 },
-      { id: 'claim', label: 'Claim a display rock', met: () => rivals.claims > 0 },
-      { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },
-      { id: 'chosen', label: 'Be chosen by a female', met: () => rivals.chosen },
+      { id: 'egg', label: "Guard the penguins' eggs from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
+      { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
     ];
     this.goals = new Goals(specs);
   }
@@ -88,18 +84,38 @@ export class BeachRun {
     return a === 'chased' || b === 'chased' ? 'chased' : a === 'watched' || b === 'watched' ? 'watched' : 'none';
   }
 
-  /** Its input is held: down, or locked head to head in a shoving match. */
-  get held() {
-    return this.wounds.down || this.rivals.match !== null;
+  /** What finishes the stage, and a hint at the next step toward it. */
+  get objective(): ObjectiveView {
+    const text = 'Be chosen by a female';
+    const r = this.rivals;
+    if (this.state === 'home' || r.chosen) return { text, done: true, hint: 'Her eggs will hatch in the dunes.' };
+    if (!this.ashore) return { text, done: false, hint: 'Come ashore. Keep near the cows, away from the pups.' };
+    const cold = this.vitals.warmth < WARM_ENOUGH;
+    const f = r.suitorFemale;
+    if (r.held === OLD_ROCK) {
+      if (cold) return { text, done: false, hint: 'Too cold to impress her. Bask, then come back.' };
+      return { text, done: false, hint: f?.state === 'watch' ? 'Face her and hold still.' : 'A female is coming. Face her and hold still.' };
+    }
+    const old = r.rivals[OLD_ROCK];
+    if (old.state === 'routed') return { text, done: false, hint: 'His rock is free. Get up on top.' };
+    if (r.claiming) return { text, done: false, hint: 'Stay up there.' };
+    if (cold) return { text, done: false, hint: 'Too cold to fight. Bask on black lava.' };
+    if (r.shoveWins === 0) return { text, done: false, hint: 'Try the young male first, to the west. Get on top of his rock.' };
+    return { text, done: false, hint: "Too big to shove. Draw him off his rock, to the bull." };
   }
 
-  /** Where the HUD's arrow points: the beach until ashore, then the nearest display rock, or its own. */
+  /** Its input is held: down. (A face-off never holds it: it can walk off any time.) */
+  get held() {
+    return this.wounds.down;
+  }
+
+  /** Where the HUD's arrow points: the beach until ashore, then the young male's rock until a rival's beaten, then the old male's (the bull's beach while he chases). */
   target(out: { x: number; z: number; r: number }) {
     this.player.feetAt(1, this.feet);
     if (!this.ashore) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.4, r: 0.3 });
-    const held = this.rivals.held;
-    let best: (typeof DISPLAY_ROCKS)[number] = DISPLAY_ROCKS[held >= 0 ? held : 0];
-    if (held < 0) for (const d of DISPLAY_ROCKS) if (Math.hypot(d.x - this.feet.x, d.z - this.feet.z) < Math.hypot(best.x - this.feet.x, best.z - this.feet.z)) best = d;
+    if (this.rivals.chasing) return Object.assign(out, { x: this.feet.x, z: shoreZ(this.feet.x) + 0.6, r: 0.5 });
+    // The young male's rock to practise on first, then the old male's.
+    const best = DISPLAY_ROCKS[this.rivals.shoveWins === 0 ? 0 : OLD_ROCK];
     return Object.assign(out, { x: best.x, z: best.z, r: best.r });
   }
 
@@ -133,7 +149,9 @@ export class BeachRun {
     if (this.state === 'running') {
       this.time += dt;
       this.player.feetAt(1, this.feet);
-      if (!this.ashore && !this.player.swimming && onSand(this.feet.x, this.feet.z, this.feet.y)) {
+      // Up on the sand, or past the waterline some other way (over the lava shores).
+      const landed = onSand(this.feet.x, this.feet.z, this.feet.y) || (this.player.grounded && this.feet.z > shoreZ(this.feet.x) + 0.3 && this.feet.y > WATER_Y + 0.004);
+      if (!this.ashore && !this.player.swimming && landed) {
         // Put back here, it faces up the beach (south, +z).
         this.ashore = { x: this.feet.x, z: this.feet.z, yaw: 0 };
         this.onAshore?.();

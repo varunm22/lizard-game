@@ -17,13 +17,15 @@ export const VITALS = {
   heronHit: 0.4,
   sharkBite: 0.3,
   /** On the sea lion beach: caught by the bull's charge. */
-  bullHit: 0.35,
+  bullHit: 0.6,
   /** On its feet again at the spawn, it starts with these. */
   start: { health: 1, warmth: 0.7, fullness: 0.7, air: 1 },
   /** On the island it wakes up starving, this full, and has to forage on algae first (about 25 s before it's out of food). */
   islandStartFullness: 0.05,
   /** In the lava tunnels it starts (and comes back after going down) this cold, though still well fed: find a skylight to bask in. */
   tunnelsStartWarmth: 0.3,
+  /** On the sea lion beach it starts (and comes back after going down) half starved: a breeding male has fasted holding his rock. Eat on the lava shores. */
+  beachStartFullness: 0.35,
 
   /** Health mends at up to this rate (a full bar in 50 s), scaled by how fed and how warm it is. */
   regen: 0.02,

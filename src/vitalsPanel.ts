@@ -69,8 +69,8 @@ export function createHitFlash(): () => void {
   };
 }
 
-/** The "[F] to eat" prompt over the lizard, shown while algae is within a bite; returns its show/hide. */
-export function createEatPrompt(): (show: boolean) => void {
+/** The "[F] to eat" prompt over the lizard, shown while algae is within a bite (on the beach also "to lunge", by a rival); returns its show/hide (and what F does, if not eat). */
+export function createEatPrompt(): (show: boolean, what?: string) => void {
   // Over the lizard, just above the middle of the view (it's drawn a little below the middle).
   const eat = document.createElement('div');
   eat.className = 'eat-prompt';
@@ -80,10 +80,12 @@ export function createEatPrompt(): (show: boolean) => void {
     'opacity:0;transition:opacity .15s';
   eat.innerHTML =
     '<span style="display:inline-block;min-width:1.2em;padding:1px 6px;margin-right:6px;border:2px solid #2f3a2a;' +
-    'border-radius:5px;text-align:center;font-size:15px">F</span>to eat';
+    'border-radius:5px;text-align:center;font-size:15px">F</span><span class="what">to eat</span>';
   document.body.appendChild(eat);
+  const label = eat.querySelector('.what') as HTMLSpanElement;
   let shown = false;
-  return (show) => {
+  return (show, what = 'to eat') => {
+    if (show && label.textContent !== what) label.textContent = what;
     if (show === shown) return;
     shown = show;
     eat.style.opacity = show ? '1' : '0';

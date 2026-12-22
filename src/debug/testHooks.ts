@@ -624,6 +624,8 @@ export interface TunnelsTestHooks
 
 export interface BeachTestHooks
   extends Pick<GameTestHooks, 'ready' | 'physicsSteps' | 'advance' | 'frame' | 'terrainHeight' | 'groundAt' | 'obstacles' | 'player' | 'camera' | 'setInput' | 'viewFrom' | 'teleport'> {
+  /** How deep the drawn lizard's skin is inside the ground or a rock at its deepest point, as last drawn (m). */
+  skinDepth(): number;
   /** The run: state, clock, where it came ashore, danger, goals. */
   run(): {
     state: string;
@@ -636,41 +638,59 @@ export interface BeachTestHooks
     danger: string;
     held: boolean;
     goals: { id: string; label: string; done: boolean }[];
+    objective: { text: string; hint: string; done: boolean };
   };
   restart(): void;
   /** The bull: state, where he is and faces, his muzzle, whether he's swimming, and counts; the cows and pups. */
   sealions(): {
-    bull: { state: string; x: number; y: number; z: number; yaw: number; nose: { x: number; z: number }; swim: number; dodged: number; hits: number };
-    /** `gaps`: for each solid part of her trunk, rump to head, how far its underside is above the sand (m). */
-    cows: { x: number; z: number; yaw: number; lift: number; gaps: number[] }[];
-    pups: { state: string; x: number; z: number; yaw: number }[];
+    /** `quarry`: what he's rearing at or charging, 'lizard' or a rival male's index; `routs`: rival males he's charged off. */
+    bull: { state: string; x: number; y: number; z: number; yaw: number; nose: { x: number; z: number }; swim: number; dodged: number; hits: number; quarry: 'lizard' | number; routs: number };
+    /** `gaps`: for each solid part of her trunk, rump to head, how far its underside is above the sand (m); `alarm`: her bark left (s). */
+    cows: { x: number; z: number; yaw: number; lift: number; gaps: number[]; alarm: number }[];
+    pups: { state: string; x: number; z: number; yaw: number; mother: number }[];
     nudges: number;
   };
+  /** Whether (x, z) is beside a cow (and she isn't barking), where the bull won't charge. */
+  sheltered(x: number, z: number): boolean;
+  /** The algae patches growing: where, and how far grown (0..1). */
+  algae(): { id: number; x: number; y: number; z: number; grown: number }[];
   /** The bull as drawn: each bone's world position by name. */
   bullBones(): Record<string, { x: number; y: number; z: number }>;
   /** Stand the bull at (x, z) facing `yaw`, on his beat or charging. */
   placeBull(x: number, z: number, yaw: number, state?: 'patrol' | 'charge'): void;
-  /** The rival males (state, rock, where, displays answered), who holds each rock, the match, the females and the counts. */
+  /**
+   * The rival males (state, rock, where, displays answered; fighting: his phase, stance, up on his
+   * rock's top or not, tumbling or hesitating (s left), knocked back how fast, m/s), who holds each
+   * rock, the females and the counts.
+   */
   rivals(): {
-    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean }[];
+    males: { state: string; rock: number; x: number; y: number; z: number; yaw: number; exchanges: number; displaying: boolean; challenging: boolean; level: number; flat: boolean; phase: string; pose: string | null; onTop: boolean; tumble: number; knock: number }[];
     owner: (number | 'player' | null)[];
-    match: { rival: number; push: number; t: number } | null;
     females: { state: string; x: number; z: number }[];
     claiming: { rock: number; t: number } | null;
-    outDisplayed: number;
+    /** Displays answered (warm), and each rock claimed at some point this run. */
+    displaysAnswered: number;
+    won: boolean[];
     shoveWins: number;
-    shoveLosses: number;
+    /** The old male beaten off his rock (he has quit the lek). */
+    oldBeaten: boolean;
+    /** Males knocked off their rock's top by a lunge; times the lizard has been bowled over, and how long it's still down (s). */
+    knockOffs: number;
+    tumbles: number;
+    tumble: number;
     claims: number;
     defended: number;
     courtship: number;
     chosen: boolean;
     /** The player's display under way (s in), or -1. */
     playerDisplay: number;
+    /** The lizard's own lunge (F): rearing up, going, or finding its feet; null when it isn't. */
+    lunge: string | null;
   };
-  /** Display, as pressing B does. */
-  display(): void;
-  /** Send rival `i` off to sulk now (its rock vacant), or bring it back to challenge now. */
-  rivalTo(i: number, state: 'retreat' | 'return'): void;
+  /** Send rival `i` off to sulk now (its rock vacant), bring it back to challenge now, or have the bull charge it off (`routed`). */
+  rivalTo(i: number, state: 'retreat' | 'return' | 'routed'): void;
+  /** Stand rival `i` at (x, z), facing `yaw`. */
+  placeRival(i: number, x: number, z: number, yaw: number): void;
   /** The display rocks: middle, top radius and the height of the top (world m). */
   displayRocks(): { x: number; z: number; r: number; top: number }[];
   /** The penguins and cormorants: where each is, swimming or not; whether the lizard has swum with each kind. */
@@ -679,7 +699,15 @@ export interface BeachTestHooks
   birdTrips(): { kind: string; state: string; under: number; x: number; y: number; z: number; /** How far (m) each part of its solid body is from its feet. */ solid: number[] }[];
   /** The ellipses the swimming penguins follow (middle and half-widths, m). */
   swimLoops(): { x: number; z: number; rx: number; rz: number }[];
-  birdGoals(): { penguin: boolean; cormorant: boolean };
+  birdGoals(): { egg: boolean; gift: boolean };
+  /** The penguin's egg and the crab after it (lurking, creeping up, pecking at the egg, running off). */
+  nest(): { state: string; x: number; z: number; eggs: { x: number; z: number; broken: boolean }[]; left: number; guarded: number; scares: number; pecked: number };
+  /** Hold the nesting penguin home (true) or away (false) whatever its trip, or let it go by its trip (null). */
+  nestParent(home: boolean | null): void;
+  /** The drift seaweed (adrift, being fetched, carried, displayed over, in the nest) and the cormorant it's for (0 the one always drying, 1 the one that goes to sea). */
+  seaweed(): { state: string; to: number; x: number; y: number; z: number; shoves: number; given: number; cormorant: { x: number; z: number; drying: boolean; courting: number } };
+  /** Put the seaweed back adrift at (x, z). */
+  placeSeaweed(x: number, z: number): void;
   /** The island's bars, as the lagoon's. */
   vitals(): { health: number; warmth: number; fullness: number; air: number; down: boolean; downBy: string | null };
   setVitals(v: Partial<{ health: number; warmth: number; fullness: number; air: number; frozen: boolean }>): void;
