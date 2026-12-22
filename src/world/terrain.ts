@@ -95,7 +95,11 @@ function islandGround(x: number, z: number): number {
   const t = Math.max(0, -x - 3.3, (Math.abs(z) - 3.4) * inland);
   // (Except a gap in the west bank, past the lava crack, where it opens on the mangrove lagoon, `island/basin.ts`.)
   const bank = (t < 1 ? 0.3 * t * t : 0.3 + 0.6 * (t - 1)) * (1 - 0.85 * basinGap(z));
-  const land = Math.max(WATER_Y + 0.01, (swell + bumps) * calm + grit + roots + lava + bank);
+  // The forest floor is lumpy, not lawn-flat: hummocks and hollows a hand or two across, where roots,
+  // buried stones and rotted stumps heave the soil (kept off the crack's lips).
+  const lip = Math.abs(x - crackX(z)) - crackHalf(z);
+  const lumps = forest * smoothstep(0.15, 0.4, lip) * (valueNoise(x / 0.25 + 3, z / 0.25 - 11, 81) * 0.022 + valueNoise(x / 0.1 - 5, z / 0.1 + 2, 82) * 0.007);
+  const land = Math.max(WATER_Y + 0.01, (swell + bumps) * calm + grit + roots + lumps + lava + bank);
   const ground = carveShore(x, z, land);
   // Out past the west wall, the bank drops into the mangrove lagoon (`island/basin.ts`).
   const dip = basinDip(x, z);
@@ -114,12 +118,13 @@ function slopeAt(x: number, z: number): number {
 }
 
 /** Dry-season grass and red-brown volcanic soil in the clearing. */
-const GRASS = new THREE.Color(0xa7ae62);
-const DRY = new THREE.Color(0x8f9a50);
+const GRASS = new THREE.Color(0x7f8c45);
+const DRY = new THREE.Color(0x8e8a52);
 const SOIL = new THREE.Color(0x8d6b4b);
-/** Leaf litter and moss under the trees. */
+/** Leaf litter under the trees. */
 const LITTER = new THREE.Color(0x5e4b35);
-const FOREST_MOSS = new THREE.Color(0x5a7834);
+const DRY_LEAVES = new THREE.Color(0x7d6446);
+const DAMP_SOIL = new THREE.Color(0x3f3226);
 /** Pale coral sand, darker where the waves wet it. */
 const SAND = new THREE.Color(0xe6d8b2);
 const WET_SAND = new THREE.Color(0xbba881);
@@ -141,8 +146,13 @@ function islandColour(x: number, z: number, y: number, c: THREE.Color) {
   c.lerp(SOIL, Math.max(smoothstep(0.25, 0.6, patch), smoothstep(0.35, 0.8, slopeAt(x, z))));
   const forest = forestCover(x, z);
   if (forest > 0) {
-    tmp.copy(LITTER).lerp(FOREST_MOSS, smoothstep(-0.3, 0.4, valueNoise(x / 0.4 + 7, z / 0.4 - 3, 31)));
-    c.lerp(tmp, forest);
+    // Leaf litter over dark soil, mottled softly at two scales (the litter itself is modelled,
+    // `forestFloor.ts`, as are the moss rings round trunks, rocks and logs), ragged into the grass at
+    // the forest's edge.
+    const drift = valueNoise(x / 0.6 + 7, z / 0.6 - 3, 31);
+    const fine = valueNoise(x / 0.13 - 4, z / 0.13 + 8, 32);
+    tmp.copy(LITTER).lerp(DRY_LEAVES, 0.5 * smoothstep(0.0, 0.7, drift + 0.3 * fine)).lerp(DAMP_SOIL, 0.6 * smoothstep(0.1, 0.7, -drift + 0.4 * fine));
+    c.lerp(tmp, smoothstep(0.05, 0.6, forest + 0.25 * fine));
   }
   // Wave-wetted in a band at the waterline; further down, the water itself does the tinting.
   const wet = smoothstep(WATER_Y + 0.008, WATER_Y + 0.001, y) * smoothstep(WATER_Y - 0.04, WATER_Y - 0.01, y);

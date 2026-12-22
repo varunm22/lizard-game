@@ -310,9 +310,30 @@ export class Water {
             float glint = step(0.9965, dot(reflect(v, n), uSeaSun)) * (1.0 - foam) * smoothstep(0.02, 0.05, depth);
             outgoingLight = mix(outgoingLight, vec3(1.0), glint);
             diffuseColor.a = max(diffuseColor.a, glint);
+          } else {
+            // Seen from below, in the same flat bands: straight up, the window onto the sky (light
+            // only gets out within about 49 degrees of the vertical), ringed by a bright rim; past
+            // it the surface is a mirror of the water itself, paler near the window and deepening
+            // toward the horizon. The window's edge wobbles with the waves, and the sun's glints show in it.
+            vec3 n = normalize(vec3(-fine.x, 1.0, -fine.y));
+            vec3 v = normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz);
+            float up = dot(v, n);
+            float window = step(0.66, up);
+            float rim = step(0.6, up) * (1.0 - window);
+            float near = step(0.32, up);
+            vec3 below = mix(vec3(0.075, 0.34, 0.42), vec3(0.2, 0.52, 0.56), near);
+            vec3 sky = mix(uSkyTint, vec3(0.92, 1.0, 0.98), 0.35);
+            outgoingLight = mix(below, sky, window);
+            outgoingLight = mix(outgoingLight, vec3(0.75, 0.95, 0.95), rim);
+            float glint = step(0.997, dot(v, uSeaSun)) * window;
+            outgoingLight = mix(outgoingLight, vec3(1.0), glint);
+            outgoingLight = mix(outgoingLight, vec3(0.96, 0.98, 1.0), foam);
+            diffuseColor.a = mix(0.92, 0.75, window);
           }
           #include <opaque_fragment>`,
-        );
+        )
+        // Its underside makes its own bands by angle, so the underwater fog doesn't wash it flat.
+        .replace('#include <fog_fragment>', 'if (faceDirection > 0.0) {\n#include <fog_fragment>\n}');
     };
     return material;
   }

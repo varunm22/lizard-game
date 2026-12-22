@@ -241,6 +241,7 @@ The beach's sea is its own, in the cel look's style (the user's pick, 2026-12-22
 - The foam lace along the wash's leading edge, and a thin trail behind it, are cut out sharp.
 - The toon light shades only the swells and ripples, so the fine waves don't speckle its bands.
 - The ground (`causticGround`, on the beach only) gets hard-edged caustics under the water, timed by `seaUniforms.uSeaTime` (set in `Water.update`). The outline pass skips them, like everything seen through the surface.
+- Under water (`src/world/underwater.ts`, also on the island) the same bands carry on. The surface's underside shows the window onto the sky (within ~49° of straight up) ringed by a bright rim, and past it a mirror of the water in two steps. The fog starts at the camera and thickens in four hard steps (patched into `fog_fragment`, only for fog with `near` 0, so the air's fog stays smooth). A banded dome stands behind it, and hard flickering sun shafts show where the water is over 6 cm deep, on their own rng.
 
 Test: `tests/sea.spec.ts` (draws a frame and checks for shader errors).
 

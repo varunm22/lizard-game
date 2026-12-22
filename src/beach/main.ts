@@ -4,7 +4,8 @@ import { FIXED_DT, startLoop } from '../loop';
 import { createScene, followSun } from '../render/scene';
 import { pushAnimalsOff } from '../creatures/solidBody';
 import { ANIMAL_GROUP, buildTerrain, EDGE_WALL_GROUP, IGNORE_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, RIVAL_GROUP, terrainHeight } from '../world/terrain';
-import { updateUnderwaterView, WATER_Y, waterDepth } from '../world/shore';
+import { WATER_Y, waterDepth } from '../world/shore';
+import { UnderwaterView } from '../world/underwater';
 import { covers } from '../world/obstacles';
 import { Cover } from '../world/cover';
 import { Plants } from '../world/plants';
@@ -86,6 +87,7 @@ export async function beach() {
   const plants = await Plants.load(plantsUrl, scene, world, open, START, (o) => beachPlants(o));
   const algae = new Algae(scene, { green: kit.geometry.get('algae_green')!, red: kit.geometry.get('algae_red')! }, [], beachAlgaeSites());
   const water = new Water(scene);
+  const underwater = new UnderwaterView(scene);
   const splashes = new Splashes(water);
 
   const player = new PlayerController(world, new THREE.Vector3(START.x, terrainHeight(START.x, START.z), START.z), (PLAYER_GROUP << 16) | 0xffff);
@@ -387,7 +389,7 @@ export async function beach() {
       warmthRate: vitals.rate.warmth,
     });
     water.update(frameDt);
-    updateUnderwaterView(scene, camera);
+    underwater.update(scene, camera, frameDt);
     followSun(sun, feet);
   };
   const draw = () => {
