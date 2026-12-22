@@ -690,10 +690,6 @@ export interface BeachTestHooks
   shoreZ(x: number): number;
   onBullStretch(x: number, z: number): boolean;
   depth(x: number, z: number): number;
-  /** Switch between the cel look, the cel look with the new sea (water), and the trial realistic one (`render/realLook.ts`); returns the look now showing. */
-  setLook(look?: 'cel' | 'water' | 'real'): 'cel' | 'water' | 'real';
-  /** Draw a frame and count its draw calls and triangles. */
-  renderStats(): { calls: number; triangles: number };
 }
 
 declare global {

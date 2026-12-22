@@ -86,18 +86,18 @@ ashore (or on the reef if it never did), with the rivals and female reset. Goals
 ashore, dodge the bull, a pup's nudge, swim with a penguin, swim beside a cormorant, out-display a
 rival, win a shove, claim a rock, see off a challenger, be chosen.
 
-## Realistic look trial (`src/render/realLook.ts`)
+## The sea (`Water.toonSeaMaterial`, `src/world/seaLight.ts`)
 
-A switch (V, the button under Select, or `?look=water` / `?look=real`) stepping through the cel look, still the default; the cel look with the new sea (`water`); and a trial realistic one. The user (2026-12-22) liked the realistic sea, but found trunks and animals out of place in it, hence the cel-styled sea. Nothing is downloaded for it; it is all shader code:
+The beach's sea is its own, in the cel look's style (the user's pick, 2026-12-22). A physically based trial made the sea look better, but it left the cel-shaded trees and animals looking out of place. All of it is shader code, with no textures:
 
-- A gradient sky dome with a sun, rendered once into a blurred environment map (PMREM) that lights and reflects in everything. Far things fade into the colour of the sky behind them (`hazeFog`), not one flat fog colour.
-- Every toon material gets a `MeshStandardMaterial` twin with the same colour, texture and shader patches, swapped in while the look is on. Each frame the twins copy colour, opacity and visibility from the originals, so game code never needs to know which look is showing. Meshes added later are picked up the next frame.
-- Twins darken and gloss where the wash wets them and get caustics under the water. The ground (`LookSwitch.ground`) also gets sand grain, and its albedo drops to 0.8 (the cel colours are pale for the bright band).
-- The sea (`Water.realMaterial`): glossy, with wind-wave and chop normals per pixel, absorption by depth, Fresnel opacity, and foam lace along the wash's leading edge. Swells and ripples are shared with the cel sea.
-- The cel-styled sea (`Water.toonSeaMaterial`, look `water`): the same features in hard-edged bands under the cel renderer. Depth tints it in three flat steps, the sky's reflection comes in two Fresnel bands, sun glints are hard flecks and the foam lace is cut sharp. The toon light shades only the swells and ripples, so the fine waves don't speckle its bands. The ground (`LookSwitch.toonGround`) gets hard-edged caustics. Nothing else changes.
-- The realistic look draws straight to the canvas with neutral tone mapping, skipping the outline pass. The button shows the frame rate of the look that is showing.
+- Depth tints the sea in three flat steps (the thin sheet over the sand, the shallows, the deep).
+- The sky's reflection comes in two Fresnel bands towards the horizon.
+- Sun glints are hard white flecks off small wind waves (per-pixel normals).
+- The foam lace along the wash's leading edge, and a thin trail behind it, are cut out sharp.
+- The toon light shades only the swells and ripples, so the fine waves don't speckle its bands.
+- The ground (`causticGround`, on the beach only) gets hard-edged caustics under the water, timed by `seaUniforms.uSeaTime` (set in `Water.update`). The outline pass skips them, like everything seen through the surface.
 
-Test: `tests/look.spec.ts` (hooks `setLook`, `renderStats`).
+Test: `tests/sea.spec.ts` (draws a frame and checks for shader errors).
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 

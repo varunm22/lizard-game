@@ -15,7 +15,6 @@ import { Feeding } from '../player/feeding';
 import { Algae } from '../world/algae';
 import { createEatPrompt, createHitFlash, createVitalsPanel } from '../vitalsPanel';
 import { CelRenderer } from '../render/cel';
-import { LookSwitch } from '../render/realLook';
 import { Water } from '../world/water';
 import { Splashes } from '../world/splashes';
 import { Input, type InputState } from '../input';
@@ -84,16 +83,6 @@ export async function beach() {
   const plants = await Plants.load(plantsUrl, scene, world, open, START, (o) => beachPlants(o));
   const algae = new Algae(scene, { green: kit.geometry.get('algae_green')!, red: kit.geometry.get('algae_red')! }, [], beachAlgaeSites());
   const water = new Water(scene);
-  // Trial looks (V, or ?look=water / ?look=real): the cel look with the new sea, and a realistic one. Cel stays the default.
-  const look = new LookSwitch(renderer, scene, camera, sky, sun, cel, WATER_Y);
-  look.override(water.mesh, water.realMaterial());
-  const ground = LookSwitch.ground();
-  const toonGround = LookSwitch.toonGround();
-  look.override(water.mesh, water.toonSeaMaterial(), 'water');
-  scene.getObjectByName('terrain')!.children.forEach((m) => {
-    look.override(m as THREE.Mesh, ground);
-    look.override(m as THREE.Mesh, toonGround, 'water');
-  });
   const splashes = new Splashes(water);
 
   const player = new PlayerController(world, new THREE.Vector3(START.x, terrainHeight(START.x, START.z), START.z), (PLAYER_GROUP << 16) | 0xffff);
@@ -346,7 +335,7 @@ export async function beach() {
     followSun(sun, feet);
   };
   const draw = () => {
-    look.render(water.now);
+    cel.render(scene, camera);
     hooks.ready = true;
   };
 
@@ -365,16 +354,6 @@ export async function beach() {
           draw();
         },
       });
-  hooks.setLook = (l) => {
-    if (l && l !== look.look) look.set(l);
-    return look.look;
-  };
-  hooks.renderStats = () => {
-    stopLoop?.();
-    stopLoop = null;
-    draw();
-    return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-  };
   hooks.advance = (n, drawFrame = false) => {
     stopLoop?.();
     stopLoop = null;
