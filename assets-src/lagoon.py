@@ -48,10 +48,11 @@ from reef import fish  # noqa: E402
 OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'assets', 'lagoon.glb')
 
 C = {
-    'bark': srgb('#5b4a3c'),
-    'bark_light': srgb('#7d6a58'),
-    'root': srgb('#806a55'),
+    'bark': srgb('#6b6054'),
+    'bark_light': srgb('#968a7a'),
+    'root': srgb('#8a7b6c'),
     'root_wet': srgb('#3e3428'),
+    'root_tip': srgb('#9a6a50'),
     'barnacle': srgb('#b8b0a0'),
     'leaf': srgb('#2f5a24'),
     'leaf_light': srgb('#5a8a36'),
@@ -207,6 +208,8 @@ def red_mangrove(rng, height, n_roots, reach, crown):
         places.append((c, sz))
         skip_blob(rng)
     foliage(mb, crng, places, top + Vector((0, 0, crown * 0.1)), seed, RED_LEAF, leaf_len=0.075 * height / 1.5, count=int(150 + 300 * crown))
+    if height > 1:
+        skirt(mb, crng, trunk, r0, height, reach, crown, seed)
     extras = {
         'trunk_radius': round(r0, 4),
         'trunk_bottom': round(bottom, 4),
@@ -215,6 +218,38 @@ def red_mangrove(rng, height, n_roots, reach, crown):
         'roots': [[c for p in r[:-2] for c in gltf(p)] + [round(r[-2], 4), round(r[-1], 4)] for r in roots],
     }
     return mb, extras
+
+
+def skirt(mb, rng, trunk, r0, height, reach, crown, seed):
+    """The crown's low skirt, as in photos of the Galapagos lagoons' red mangroves: long branches
+    leaning out from the trunk and drooping toward the light over the water, their leaves coming
+    down to about a third of the tree's height all round, so a stand reads as a wall of green
+    rather than a lollipop on stilts; thin aerial roots hang from them, not yet down to the mud.
+    Drawn only, from the crown's own generator: the colliders and the scatter are as they were."""
+    places = []
+    n = rng.randint(5, 7)
+    turn = rng.uniform(0, 2 * math.pi)
+    for i in range(n):
+        a = turn + 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / n
+        out = Vector((math.cos(a), math.sin(a), 0))
+        start = trunk[rng.randint(2, 4)]
+        end = out * (reach * rng.uniform(0.85, 1.15)) + Vector((0, 0, height * rng.uniform(0.36, 0.48)))
+        mid = start.lerp(end, 0.5) + Vector((0, 0, height * 0.08)) + out * reach * 0.1
+        br = bezier(start, start.lerp(mid, 0.6), mid, end, 4)
+        tube(mb, br, lambda s: r0 * 0.4 * (1 - 0.65 * s), lambda co, s: mix(C['bark'], C['bark_light'], 0.35 + 0.3 * noise.noise(Vector(co) * 20)), sides=5)
+        # Leaves along its outer part, heaped up over the branch and hanging down off its end, and one
+        # up toward the crown above so the skirt grows out of the crown rather than under it.
+        for t in (0.35, 0.7, 1.0):
+            c = br[int(t * (len(br) - 1))] + Vector((rng.uniform(-0.04, 0.04), rng.uniform(-0.04, 0.04), crown * (0.12 - 0.12 * t)))
+            places.append((c, crown * rng.uniform(0.15, 0.21) * (1.15 if t > 0.9 else 1.0)))
+        # Aerial roots: hanging straight down from the branch, reddish, ending in the air.
+        for _ in range(rng.randint(1, 3)):
+            p = br[rng.randint(1, 3)]
+            drop = p.z * rng.uniform(0.35, 0.7)
+            hang = [p, p - Vector((0, 0, drop * 0.5)) + out * 0.01, p - Vector((0, 0, drop))]
+            tube(mb, hang, lambda s: 0.0035 * (1 - 0.45 * s), lambda co, s: mix(C['root'], C['root_tip'], s), sides=4)
+    centre = trunk[3] + Vector((0, 0, crown * 0.2))
+    foliage(mb, rng, places, centre, seed + 7, RED_LEAF, leaf_len=0.075 * height / 1.5, count=int(90 + 160 * crown), flat=0.85)
 
 
 def black_mangrove(rng):

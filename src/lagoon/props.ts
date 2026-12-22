@@ -2,14 +2,13 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { loadGltf } from '../render/gltf';
 import { toonGradient } from '../render/toon';
-import { lineWeight } from '../render/cel';
 import { rng } from '../world/noise';
 import { WATER_Y } from '../world/shore';
 import { CACTUS_GROUP, PLANT_STEM_GROUP, terrainHeight } from '../world/terrain';
 import { covers, hull, type Obstacle } from '../world/obstacles';
 import type { PodSpot } from './pods';
 import {
-  acrossChannel, depthAt, FINISH, FRINGE, HERON_HAUNTS, inChannel, ISLETS, JAM, LAGOON_EDGE, lagoonLava, nearStand, SAFE_POINTS, STANDS, START, westCoastX,
+  acrossChannel, depthAt, FINISH, FRINGE, HERON_HAUNTS, inChannel, ISLETS, JAM, LAGOON_EDGE, lagoonLava, SAFE_POINTS, STANDS, START, westCoastX,
 } from './layout';
 
 /**
@@ -363,76 +362,6 @@ export function buildLagoonProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Wor
     const along = new THREE.Vector3(0, 1, 0).applyQuaternion(rot);
     pods.push({ x, z, upright, heading: Math.atan2(along.x, along.z), rot: upright ? rot : undefined });
     placed++;
-  }
-
-  // Mangrove leaf litter: fallen leaves lying flat on the mud and sunk in the shallows, thickest
-  // under the stands, old ones brown, fresh ones yellow, a few still green; and fiddler crab burrows,
-  // dark holes in the open mud each with a ring of pellets. Drawn only, from their own random numbers.
-  {
-    const r = rng(SEED + 9);
-    const leaves: THREE.Matrix4[] = [];
-    const leafColours: THREE.Color[] = [];
-    const tones = [new THREE.Color(0x7a5a2c), new THREE.Color(0x9a7432), new THREE.Color(0xc0a03e), new THREE.Color(0x5c6a2a), new THREE.Color(0x4e3a24)];
-    for (let i = 0; i < 60000 && leaves.length < 2600; i++) {
-      const x = -5 + r() * 7.4;
-      const z = -5.8 + r() * 11.6;
-      if (inChannel(x, z) || lagoonLava(x, z) > 0.05) continue;
-      const d = depthAt(x, z);
-      if (d > 0.05) continue;
-      if (r() > 0.08 + 0.92 * nearStand(x, z) ** 1.5) continue;
-      const len = 0.03 + 0.025 * r();
-      const y = terrainHeight(x, z) + 0.0008;
-      leaves.push(new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.2, r() * 6.3, (r() - 0.5) * 0.2, 'YXZ')),
-        new THREE.Vector3(len * 0.42, 1, len),
-      ));
-      const t = r();
-      leafColours.push(tones[t < 0.4 ? 0 : t < 0.65 ? 1 : t < 0.8 ? 2 : t < 0.9 ? 3 : 4].clone().multiplyScalar(d > 0 ? 0.7 : 0.9 + 0.2 * r()));
-    }
-    // A leaf: a pointed oval, cupped a little, lying flat (unit length along z, unit width along x).
-    const leafShape = new THREE.Shape();
-    leafShape.moveTo(0, -0.5);
-    leafShape.quadraticCurveTo(0.55, -0.15, 0, 0.5);
-    leafShape.quadraticCurveTo(-0.55, -0.15, 0, -0.5);
-    const leafGeo = new THREE.ShapeGeometry(leafShape, 4).rotateX(-Math.PI / 2);
-    const pos = leafGeo.getAttribute('position');
-    for (let k = 0; k < pos.count; k++) pos.setY(k, 0.0006 * (pos.getX(k) * 2) ** 2 * 4);
-    leafGeo.computeVertexNormals();
-    const leafMaterial = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient(), side: THREE.DoubleSide });
-    lineWeight(leafMaterial, 0.3);
-    const leafMesh = new THREE.InstancedMesh(leafGeo, leafMaterial, leaves.length);
-    leaves.forEach((m, k) => {
-      leafMesh.setMatrixAt(k, m);
-      leafMesh.setColorAt(k, leafColours[k]);
-    });
-    leafMesh.computeBoundingSphere();
-    leafMesh.receiveShadow = true;
-    leafMesh.name = 'leaf-litter';
-    scene.add(leafMesh);
-
-    const holes: THREE.Matrix4[] = [];
-    for (let i = 0; i < 30000 && holes.length < 260; i++) {
-      const x = -5 + r() * 7.4;
-      const z = -5.8 + r() * 11.6;
-      if (inChannel(x, z) || lagoonLava(x, z) > 0.02) continue;
-      const d = depthAt(x, z);
-      if (d > -0.003 || d < -0.03) continue;
-      const s = 0.005 + 0.003 * r();
-      holes.push(new THREE.Matrix4().compose(new THREE.Vector3(x, terrainHeight(x, z) + 0.0006, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.3), new THREE.Vector3(s * (0.8 + 0.35 * r()), 1, s)));
-    }
-    const holeGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
-    const rimGeo = new THREE.RingGeometry(1.1, 1.9, 9).rotateX(-Math.PI / 2);
-    for (const [geo, colour, name] of [[holeGeo, 0x17120d, 'burrows'], [rimGeo, 0x5c4b38, 'burrow-pellets']] as const) {
-      const holeMaterial = new THREE.MeshToonMaterial({ color: colour, gradientMap: toonGradient() });
-      lineWeight(holeMaterial, 0.2);
-      const mesh = new THREE.InstancedMesh(geo, holeMaterial, holes.length);
-      holes.forEach((m, k) => mesh.setMatrixAt(k, name === 'burrows' ? m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.0003, 0)) : m));
-      mesh.computeBoundingSphere();
-      mesh.receiveShadow = true;
-      mesh.name = name;
-      scene.add(mesh);
-    }
   }
 
   return { obstacles, mangroves, roots, crowns, rootWaterline, rootPosts, pods, podLook: { geometry: need('propagule'), material: material() } };

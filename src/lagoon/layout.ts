@@ -321,7 +321,7 @@ const MUD_WET = new THREE.Color(0x3a3025);
 const LITTER = new THREE.Color(0x5a4a2c);
 const SAND = new THREE.Color(0xd2c29a);
 const SAND_WET = new THREE.Color(0xae9e7a);
-const BED_SAND = new THREE.Color(0x9c8c68);
+const BED_SAND = new THREE.Color(0xb6a67e);
 const BED_MUD = new THREE.Color(0x5f523c);
 const BED_FILM = new THREE.Color(0x6b7440);
 const LAVA = new THREE.Color(0x2b2b2d);
@@ -339,10 +339,14 @@ const tmp2 = new THREE.Color();
 /** Colour of the lagoon's ground at (x, z), height y, into `c`. */
 export function lagoonColour(x: number, z: number, y: number, c: THREE.Color) {
   const under = W - y;
-  const sandy = smoothstep(0.1, 0.5, valueNoise(x / 0.7 + 2, z / 0.7 - 5, 67) * 0.5 + 0.5) * 0.6 + smoothstep(BAR_HALF * 1.6, 0, barDistance(x, z));
-  // Under water: sand and mud with a green film of algae in the shallows; darker in the deep.
+  // Pale sand over most of the open bed (as in the photos of the Galapagos lagoons: clear water over
+  // pale sand, dark algae on it in clumps, `floor.ts`), mud toward the mangroves.
+  const sandy =
+    (0.55 + 0.45 * smoothstep(0.1, 0.5, valueNoise(x / 0.7 + 2, z / 0.7 - 5, 67) * 0.5 + 0.5)) * (1 - 0.85 * nearStand(x, z)) +
+    smoothstep(BAR_HALF * 1.6, 0, barDistance(x, z));
+  // Under water: sand and mud with a faint green film in the shallows; darker in the deep.
   c.copy(BED_MUD).lerp(BED_SAND, Math.min(1, sandy));
-  c.lerp(BED_FILM, 0.45 * smoothstep(0.08, 0.02, under) * smoothstep(-0.2, 0.5, valueNoise(x / 0.25, z / 0.25, 68)));
+  c.lerp(BED_FILM, 0.25 * smoothstep(0.08, 0.02, under) * smoothstep(-0.2, 0.5, valueNoise(x / 0.25, z / 0.25, 68)));
   c.multiplyScalar(1 - 0.35 * smoothstep(0.1, 0.3, under));
   // Sand ripples on the bed where the current runs: faint pale crests.
   const ripple = Math.max(0, Math.sin((x * 0.8 + z * 0.6 + 0.02 * valueNoise(x / 0.2, z / 0.2, 71)) * ((2 * Math.PI) / 0.06)));
