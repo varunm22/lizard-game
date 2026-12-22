@@ -201,6 +201,35 @@ function groundGrid(size: number, cells: number, skip?: (x: number, z: number) =
   return geo;
 }
 
+/** The physics heightfield's samples, column-major as Rapier takes them; null until the terrain is built. */
+let grid: Float32Array | null = null;
+/** Handle of the heightfield's collider; null until the terrain is built. */
+export let groundCollider: number | null = null;
+
+/**
+ * Height of the ground as built (the triangles of the mesh and heightfield, not the curve they're
+ * sampled from) at (x, z), or null off the walkable square. The heightfield has no inside, so a ray
+ * that starts under it misses and a shape sunk into it doesn't overlap it; this tells those apart.
+ */
+export function groundHeight(x: number, z: number): number | null {
+  const u = (x / TERRAIN_SIZE + 0.5) * CELLS;
+  const v = (z / TERRAIN_SIZE + 0.5) * CELLS;
+  if (!grid || !(u >= 0 && v >= 0 && u < CELLS && v < CELLS)) return null;
+  const ix = Math.floor(u);
+  const iz = Math.floor(v);
+  const fu = u - ix;
+  const fv = v - iz;
+  const at = (i: number, j: number) => grid![i * (CELLS + 1) + j];
+  const right = at(ix + 1, iz);
+  const down = at(ix, iz + 1);
+  if (fu + fv <= 1) {
+    const a = at(ix, iz);
+    return a + (right - a) * fu + (down - a) * fv;
+  }
+  const b = at(ix + 1, iz + 1);
+  return b + (down - b) * (1 - fu) + (right - b) * (1 - fv);
+}
+
 /** Build the toon-shaded ground mesh and its Rapier heightfield collider, plus walls at the edge. */
 export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
   // Underground the light is baked into the ground's colours (`tunnels/layout.ts`). Outside the tunnels'
@@ -236,9 +265,10 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       heights[ix * (CELLS + 1) + iz] = terrainHeight(x, z);
     }
   }
-  world.createCollider(
+  grid = heights;
+  groundCollider = world.createCollider(
     RAPIER.ColliderDesc.heightfield(CELLS, CELLS, heights, { x: TERRAIN_SIZE, y: 1, z: TERRAIN_SIZE }).setFriction(1),
-  );
+  ).handle;
 
   // Invisible walls just inside the heightfield's edge so nothing walks off the world.
   const wall = half - 0.1;

@@ -270,7 +270,7 @@ export async function beach() {
   const pushers = [...lizard.bodySpheres, ...rivalModels.flatMap((m) => m.bodySpheres), ...femaleModels.flatMap((m) => m.bodySpheres), cameraPusher];
 
   const hooks = createBeachHooks({
-    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent: (home: boolean | null) => (nestParent = home), playerDisplay: () => rivals.playerDisplayT,
+    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent: (home: boolean | null) => (nestParent = home), playerDisplay: () => rivals.playerDisplayT, skinDepth: () => visual.clearance.skinDepth(),
     setInput: (i, forSteps = 0) => {
       forcedInput = i;
       forcedSteps = forSteps;

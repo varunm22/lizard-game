@@ -4,7 +4,7 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { IGNORE_STEMS } from '../world/terrain';
+import { groundHeight, IGNORE_STEMS } from '../world/terrain';
 
 /**
  * The player's physics: a capsule lying along the lizard's body on Rapier's kinematic character
@@ -53,6 +53,8 @@ const CLIMB_OVER = 0.03;
 const CLIMB_ONTO_DOME = 0.06;
 /** How far above a domed top the body may end the climb, to settle down onto it (m). */
 const CLIMB_LIFT = 0.016;
+/** A top this close to the ground's height (m) is the ground. */
+const BANK_MATCH = 0.002;
 /** Climb time: a base plus this much per metre of height. */
 const CLIMB_BASE_TIME = 0.2;
 const CLIMB_TIME_PER_M = 6;
@@ -114,7 +116,7 @@ export class PlayerController {
   prevSwimPitch = 0;
 
   /** The climb in progress. */
-  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number } | null = null;
+  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number; bank: boolean } | null = null;
   /** Forward input last step was mostly stopped by something ahead. */
   private blockedAhead = false;
   private vy = 0;
@@ -582,7 +584,15 @@ export class PlayerController {
       if (this.blocked(p.x, p.y, p.z, p.x, level, p.z) || this.blocked(p.x, level, p.z, to.x, level, to.z) || this.blocked(p.x, to.y, p.z, to.x, to.y, to.z)) return false;
     } else if (this.blocked(p.x, p.y, p.z, to.x, p.y, to.z) || this.blocked(to.x, p.y, to.z, to.x, to.y, to.z)) return false;
     const height = Math.abs(top - feetY);
-    this.climb = { from: this.position.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * height, top };
+    // Onto the ground itself (a steep shore, the side of a pool), with nothing on it along the way.
+    const isGround = (s: number, y: number | null) => {
+      const ground = groundHeight(this.position.x + fx * s, this.position.z + fz * s);
+      return ground !== null && y !== null && Math.abs(y - ground) < BANK_MATCH;
+    };
+    const span = Math.hypot(to.x - this.position.x, to.z - this.position.z);
+    let bank = to.y >= this.position.y && isGround(span, top);
+    for (let s = rim; bank && s < span; s += 0.01) bank = isGround(s, topAt(s));
+    this.climb = { from: this.position.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * height, top, bank };
     this.vy = 0;
     this.jumping = false;
     return true;
@@ -606,11 +616,13 @@ export class PlayerController {
     c.t = Math.min(1, c.t + dt / c.duration);
     const rise = smooth(c.t / 0.75);
     const over = smooth(c.t);
-    this.position.set(
-      c.from.x + (c.to.x - c.from.x) * over,
-      c.from.y + (c.to.y - c.from.y) * rise,
-      c.from.z + (c.to.z - c.from.z) * over,
-    );
+    const x = c.from.x + (c.to.x - c.from.x) * over;
+    const z = c.from.z + (c.to.z - c.from.z) * over;
+    let y = c.from.y + (c.to.y - c.from.y) * rise;
+    // Up a bank there's no rim to clear: it goes up the face, not up and then across.
+    const bank = c.bank ? groundHeight(x, z) : null;
+    if (bank !== null) y = Math.min(c.to.y, Math.max(c.from.y, bank + centreAboveFeet()));
+    this.position.set(x, y, z);
     this.body.setNextKinematicTranslation(this.position);
     this.velocity.subVectors(this.position, this.prevPosition).divideScalar(dt);
     this.grounded = true;

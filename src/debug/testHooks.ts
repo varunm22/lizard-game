@@ -622,6 +622,8 @@ export interface TunnelsTestHooks
 
 export interface BeachTestHooks
   extends Pick<GameTestHooks, 'ready' | 'physicsSteps' | 'advance' | 'frame' | 'terrainHeight' | 'groundAt' | 'obstacles' | 'player' | 'camera' | 'setInput' | 'viewFrom' | 'teleport'> {
+  /** How deep the drawn lizard's skin is inside the ground or a rock at its deepest point, as last drawn (m). */
+  skinDepth(): number;
   /** The run: state, clock, where it came ashore, danger, goals. */
   run(): {
     state: string;

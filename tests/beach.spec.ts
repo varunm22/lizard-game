@@ -672,3 +672,41 @@ test('a penguin and a cormorant go to sea and come back: in from the edge, swimm
   expect(r.bad).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('climbing out of a tide pool and up the steep shore, the drawn lizard stays on the rock instead of going into it', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const climbs = await page.evaluate(() => {
+    const g = window.__beach!;
+    const out: { from: string; deepest: number; climbed: boolean; out: boolean }[] = [];
+    for (const [from, x, z, yaw, run] of [
+      ['pool north', 3.6, -2.6, Math.PI, false],
+      ['pool east', 3.6, -2.6, Math.PI / 3, false],
+      ['west pool', -4.7, -1.4, (240 * Math.PI) / 180, false],
+      ['the point', 2.0, -3.4, Math.PI / 2, true],
+    ] as const) {
+      g.setInput(null);
+      g.teleport(x, z, yaw, g.terrainHeight(x, z) + 0.004);
+      g.advance(20);
+      let deepest = 0;
+      let climbed = false;
+      let dry = 0;
+      for (let k = 0; k < 360 && dry < 40; k++) {
+        // Out in the sea, tapping Space keeps it up near the surface.
+        g.setInput({ move: { x: 0, y: 1 }, run, jump: run && k % 40 < 20 }, 1);
+        g.advance(1);
+        const p = g.player();
+        climbed ||= p.climbing;
+        if (!p.swimming && !p.climbing && p.grounded && p.y > -0.02) dry++;
+        if (k % 5 === 0) deepest = Math.max(deepest, g.skinDepth());
+      }
+      out.push({ from, deepest, climbed, out: dry >= 40 });
+    }
+    return out;
+  });
+  // Its head used to go 8 to 9 cm into the rock: the body stayed level halfway up the face.
+  for (const c of climbs) {
+    expect(c, c.from).toMatchObject({ climbed: true, out: true });
+    expect(c.deepest, c.from).toBeLessThan(0.012);
+  }
+  expect(errors).toEqual([]);
+});

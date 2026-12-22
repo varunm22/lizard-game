@@ -35,6 +35,7 @@ interface BeachHookContext {
   vitals: Vitals;
   wounds: Wounds;
   playerDisplay: () => number;
+  skinDepth: () => number;
   setInput: BeachTestHooks['setInput'];
   viewFrom: BeachTestHooks['viewFrom'];
 }
@@ -80,6 +81,7 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
       };
     },
     camera: () => ({ ...camera.position, yaw: followCam.yaw, pitch: followCam.pitch, arm: followCam.arm, distance: followCam.distance, faded: fade.faded }),
+    skinDepth: ctx.skinDepth,
     setInput,
     viewFrom,
     teleport: (x, z, yaw, y) => {
