@@ -48,9 +48,11 @@ export interface DunesProps {
   bushes: Bushes;
 }
 
-export async function buildDuneProps(dunesUrl: string, scene: THREE.Scene, world: RAPIER.World): Promise<DunesProps> {
+export async function buildDuneProps(dunesUrl: string, floorUrl: string, scene: THREE.Scene, world: RAPIER.World): Promise<DunesProps> {
   const kit: Kit = { geometry: new Map(), extras: new Map() };
   await loadKit(dunesUrl, kit);
+  // The dunes' own sprawling saltbushes (dune_floor.py) in place of the beach's, the same size.
+  await loadKit(floorUrl, kit);
   const need = (name: string) => {
     const g = kit.geometry.get(name);
     if (!g) throw new Error(`no prop mesh ${name}`);

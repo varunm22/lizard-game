@@ -27,6 +27,18 @@ plants, lizard model) are reused unchanged.
   lava pahoehoe ropes and seams per pixel (`floorDetail` from `src/render/lavaDetail.ts`). A strand line
   of dried wrack and bleached sticks lies along the cove's high-tide mark (`strandLine` in `props.ts`,
   drawn only, its own random stream).
+- Ground cover (`duneFloor.ts`, models in `assets-src/dune_floor.py` -> `dune-floor.glb`, checked
+  against iNaturalist photos of Punta Espinoza and Tortuga Bay, 2026-12): salt grass as single shoots
+  in lines along buried runners and mats on the crests and lee slopes, with long bare stretches; dry
+  leaves, dead grey twigs and straw under each saltbush and blown out downwind; twigs strewn over the
+  sand; black lava pebbles round the flows and in the burrows' spoil; coral rubble on the strand;
+  mangrove leaves under the mangroves; iguana skeletons, bones and red crab moults on the lava; and
+  solid lava cactus mats (each with its own material: the camera cuts its see-through hole into it).
+  Drawn pieces are merged per 1 m tile and drawn within 3.4 m (grass and fine litter 2.2 m). Its own
+  random stream (SEED 113), laid down after the grove, so nothing placed before moves. The dunes'
+  saltbushes come from this file too (sprawling, lumpy-skylined thickets slumping to the sand on one
+  side), with the same extents as `dunes.glb`'s, which the beach still uses. The wind ripples
+  (`duneRipples`) fade down slip faces, in the hollows, on trampled spoil and in packed patches.
 - `src/dunes/main.ts` is the level's own main: same fixed-step loop, `?test` driving and
   `advance`/`frame` as the island's. Test hooks are `window.__dunes` (`DunesTestHooks` in
   `src/debug/testHooks.ts`, built in `createDunesHooks.ts`); `window.__game` isn't set.

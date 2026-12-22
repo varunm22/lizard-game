@@ -70,14 +70,17 @@ export function dunePlants(open: (x: number, z: number) => boolean, _clear: { x:
     duneRidges(x, z, shape);
     return duneSand(x, z) * duneBelt(x) * Math.max(shape.hump, shape.lee) * (0.3 + 0.7 * patchy(x, z));
   };
-  for (let i = 0; i < 380; i++) {
+  // Tussocks of every size, a few big ones and many small (the salt grass itself, in runner lines
+  // and crest mats, is in duneFloor.ts).
+  for (let i = 0; i < 220; i++) {
     const [cx, cz] = somewhere(dune);
-    const n = Math.round(range(4, 11));
-    for (let j = 0; j < n; j++) add('grass', ...around(cx, cz, range(0.05, 0.13)), range(0.55, 0.9));
+    const big = rand() ** 2;
+    const n = Math.round(2 + 12 * big);
+    for (let j = 0; j < n; j++) add('grass', ...around(cx, cz, 0.03 + 0.12 * big), (0.45 + 0.55 * big) * range(0.8, 1.2));
   }
   // Odd tufts over the flats, the nesting flat too.
   const flat = (x: number, z: number) => duneSand(x, z) * (s(x, z) < -0.5 ? 1 : 0) * patchy(x, z) * 0.6;
-  for (let i = 0; i < 700; i++) add('grass', ...somewhere(flat), range(0.5, 0.8));
+  for (let i = 0; i < 160; i++) add('grass', ...somewhere(flat), 0.35 + 0.6 * rand() ** 2);
   // Morning glory runners: out across the hollows and the lower slopes, from the back of the beach.
   const runners = (x: number, z: number) => {
     duneRidges(x, z, shape);
