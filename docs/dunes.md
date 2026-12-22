@@ -80,7 +80,7 @@ black, weathered grey or rusty, the seams darkest.
 
 ## Hatchlings, colony, run
 
-- `hatchlings.ts`: four nest-mates on the lizard's own controller and drawing, never solid to it (and passing through the racers' solid bodies, `moveGroups`).
+- `hatchlings.ts`: four nest-mates on the lizard's own controller and drawing, passing through the racers' solid bodies (`moveGroups`). The lizard walking into one pushes it along at 0.12 m/s (`Hatchlings.pushedBy`, from `blockers`, after `player.step`), and one sitting frozen with no snake watching scurries on (`Hatchling.bumped`).
   They come up from burrows round the nest, dash and freeze toward the colony, freeze while watched,
   dive for a bush when chased, and are replaced after being caught or getting home.
 - `colony.ts`: meant to look like the island's colony, where the hatchling is headed. Six adults

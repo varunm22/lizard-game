@@ -10,7 +10,7 @@ import type { Placement as PlantPlacement } from '../world/plants';
 import type { Kit } from '../lagoon/props';
 import {
   BEACH_EDGE, beachLava, BULL_BEAT, COWS, CORMORANT_ROCKS, DISPLAY_ROCKS, FEMALE_SPOTS, fieldZ, PENGUIN_ROCKS, pointX, PUPS, shoreZ, START, SULK_SPOTS,
-  TIDE_POOLS, westX,
+  DISPLAY_TOPS, TIDE_POOLS, westX,
 } from './layout';
 
 /**
@@ -45,6 +45,121 @@ const KEEP = [
   ...DISPLAY_ROCKS.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.45 })),
   { x: START.x, z: START.z, r: START.r + 0.2 },
 ];
+
+/** The convex hull of points (x, z), anticlockwise seen from above (+y). */
+function convexHull(pts: { x: number; z: number }[]): { x: number; z: number }[] {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.z - b.z);
+  const cross = (o: { x: number; z: number }, a: { x: number; z: number }, b: { x: number; z: number }) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  const half = (list: typeof p) => {
+    const h: typeof p = [];
+    for (const q of list) {
+      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...half(p), ...half([...p].reverse())];
+}
+
+/**
+ * Rock geometry `g` sawn off flat, as a jointed basalt block breaks: everything above a height is cut
+ * away and the hole capped with one flat face, the cut set where that face is as big as a disc of
+ * `frac` of the rock's width. Colours come with the rock's `tint` baked in (draw it untinted); the
+ * face is paler, salt and old guano crusting it in soft patches.
+ * `userData.top` is the face's outline (local x, z).
+ */
+function mesaOf(g: THREE.BufferGeometry, frac: number, tint: THREE.ColorRepresentation): THREE.BufferGeometry {
+  const src = g.index ? g.toNonIndexed() : g;
+  const P = src.getAttribute('position') as THREE.BufferAttribute;
+  const C = src.getAttribute('color') as THREE.BufferAttribute | undefined;
+  const box = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!);
+  const wide = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+  const h = box.max.y - box.min.y;
+  type V = { p: THREE.Vector3; c: THREE.Vector4 };
+  const vert = (k: number): V => ({
+    p: new THREE.Vector3().fromBufferAttribute(P, k),
+    c: C ? new THREE.Vector4(C.getX(k), C.getY(k), C.getZ(k), 1) : new THREE.Vector4(1, 1, 1, 1),
+  });
+  const between = (a: V, b: V, y: number): V => {
+    const t = (y - a.p.y) / (b.p.y - a.p.y);
+    return { p: a.p.clone().lerp(b.p, t).setY(y), c: a.c.clone().lerp(b.c, t) };
+  };
+  /** The triangles below height y (each clipped), and the points along the cut. */
+  const saw = (y: number) => {
+    const tris: V[][] = [];
+    const rim: { x: number; z: number }[] = [];
+    for (let t = 0; t < P.count; t += 3) {
+      const tri = [vert(t), vert(t + 1), vert(t + 2)];
+      const poly: V[] = [];
+      for (let k = 0; k < 3; k++) {
+        const a = tri[k];
+        const b = tri[(k + 1) % 3];
+        const aIn = a.p.y <= y;
+        const bIn = b.p.y <= y;
+        if (aIn) poly.push(a);
+        if (aIn !== bIn) {
+          const m = between(a, b, y);
+          poly.push(m);
+          rim.push({ x: m.p.x, z: m.p.z });
+        }
+      }
+      for (let k = 1; k + 1 < poly.length; k++) tris.push([poly[0], poly[k], poly[k + 1]]);
+    }
+    return { tris, rim: rim.length >= 3 ? convexHull(rim) : [] };
+  };
+  const areaOf = (poly: { x: number; z: number }[]) => {
+    let a = 0;
+    for (let k = 0; k < poly.length; k++) a += poly[k].x * poly[(k + 1) % poly.length].z - poly[(k + 1) % poly.length].x * poly[k].z;
+    return Math.abs(a) / 2;
+  };
+  const want = Math.PI * (wide * frac) ** 2;
+  let cut = box.max.y - h * 0.01;
+  while (cut > box.min.y + h * 0.3 && areaOf(saw(cut).rim) < want) cut -= h * 0.01;
+  const { tris, rim } = saw(cut);
+
+  const base = new THREE.Color(tint);
+  const crust = new THREE.Color(0x9c968b);
+  const c = new THREE.Color();
+  const pos: number[] = [];
+  const col: number[] = [];
+  const put = (v: V, pale = 0) => {
+    pos.push(v.p.x, v.p.y, v.p.z);
+    c.setRGB(v.c.x, v.c.y, v.c.z).multiply(base);
+    if (pale > 0) c.lerp(crust, pale);
+    col.push(c.r, c.g, c.b, 1);
+  };
+  for (const tri of tris) for (const v of tri) put(v);
+  // The cap: a fan over the cut's outline, facing up.
+  const mid = rim.reduce((m, q) => ({ x: m.x + q.x / rim.length, z: m.z + q.z / rim.length }), { x: 0, z: 0 });
+  const at = (x: number, z: number): V => ({ p: new THREE.Vector3(x, cut, z), c: new THREE.Vector4(1, 1, 1, 1) });
+  // How crusted, corner by corner: blended across the face in soft patches.
+  const fleckAt = (x: number, z: number) => 0.3 + 0.12 * Math.sin(x * 9.1 + z * 5.3) + 0.08 * Math.sin(x * 3.7 - z * 11.2);
+  // Under the cap the rock's own colour: the nearest rim colour isn't kept, so take its mean.
+  const mean = new THREE.Vector4();
+  for (const tri of tris) for (const v of tri) if (Math.abs(v.p.y - cut) < 1e-6) mean.add(v.c);
+  if (mean.w > 0) mean.divideScalar(mean.w);
+  else mean.set(1, 1, 1, 1);
+  for (let k = 0; k < rim.length; k++) {
+    const a = rim[k];
+    const b = rim[(k + 1) % rim.length];
+    // Fan: mid, b, a reads clockwise in (x, z) = anticlockwise seen from above (+y up, z toward you).
+    for (const q of [mid, b, a]) {
+      const v = at(q.x, q.z);
+      v.c.copy(mean);
+      put(v, fleckAt(q.x / wide, q.z / wide));
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  out.userData.top = rim.map((q) => [q.x, q.z]);
+  out.computeVertexNormals();
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  if (src !== g) src.dispose();
+  return out;
+}
 
 export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.World): BeachProps {
   const need = (name: string) => {
@@ -81,8 +196,8 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
    * A lava rock of footprint radius r at (x, z), squashed to `flat` of its height, its top standing
    * `top` (m) above the ground if given. A convex hull of its own mesh, so its faceted top is flat footing.
    */
-  const rock = (variant: string, x: number, z: number, r: number, yaw: number, flat = 1, top?: number) => {
-    const geometry = need(variant);
+  const rock = (variant: string, x: number, z: number, r: number, yaw: number, flat = 1, top?: number, mesa = 0) => {
+    const geometry = mesa > 0 ? mesaOf(need(variant), mesa, BASALT) : need(variant);
     const box = geometry.boundingBox!;
     const sc = r / Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
     // Given a top, deep enough to sink well into the ground under it.
@@ -92,7 +207,7 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
     const low = lowGround(x, z, r * 0.7);
     const tall = (box.max.y - box.min.y) * sy;
     const y = top === undefined ? low - box.min.y * sy - 0.2 * tall : ground + top - box.max.y * sy;
-    const mesh = new THREE.Mesh(geometry, material(BASALT));
+    const mesh = new THREE.Mesh(geometry, material(mesa > 0 ? 0xffffff : BASALT));
     mesh.position.set(x, y, z);
     mesh.quaternion.copy(rot);
     mesh.scale.set(sc, sy, sc);
@@ -102,14 +217,23 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
     return add({ name: `rock-${obstacles.length}`, kind: 'rock', position: mesh.position, height: y + box.max.y * sy - ground, radius: r, mesh, collider });
   };
 
-  // The display rocks: broad, low lava boulders, low enough to climb straight onto.
+  // The display rocks: broad, low lava boulders, low enough to climb straight onto, each cut off
+  // in a flat, salt-crusted top (a jointed basalt block's broken face) the size of what counts as up on it.
   for (const [i, d] of DISPLAY_ROCKS.entries()) {
-    const o = rock(rockVariants[(i * 2 + 1) % rockVariants.length], d.x, d.z, d.r, d.yaw, 0.55, d.top);
+    const o = rock(rockVariants[(i * 2 + 1) % rockVariants.length], d.x, d.z, d.r, d.yaw, 0.55, d.top, d.flat);
     o.name = o.mesh.name = `display-rock-${i}`;
     displayRocks.push(o);
+    // Its flat face, in the world: up on it is up on top.
+    const v = new THREE.Vector3();
+    const corners = (o.mesh.geometry.userData.top as [number, number][]).map(([lx, lz]) => {
+      v.set(lx, 0, lz).multiply(o.mesh.scale).applyQuaternion(o.mesh.quaternion);
+      return { x: o.mesh.position.x + v.x, z: o.mesh.position.z + v.z };
+    });
+    DISPLAY_TOPS[i] = convexHull(corners);
     // Broken blocks heaped round its foot, so it reads as a rough outcrop rather than one stone.
     for (let k = 0; k < 5; k++) {
-      const a = d.yaw + (k / 5) * 2 * Math.PI + range(-0.4, 0.4);
+      // Round the old male's rock they lie on its uphill side, leaving the way down to the beach clear: he's driven off it that way.
+      const a = i === 1 ? Math.PI * (0.4 + (1.2 * k) / 5) + range(-0.2, 0.2) : d.yaw + (k / 5) * 2 * Math.PI + range(-0.4, 0.4);
       const rr = d.r * range(0.28, 0.45);
       const dd = d.r * range(0.85, 1.1);
       rock(pick(rockVariants), d.x + Math.sin(a) * dd, d.z + Math.cos(a) * dd, rr, range(0, 2 * Math.PI), range(0.45, 0.8), d.top * range(0.35, 0.7));

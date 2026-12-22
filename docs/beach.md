@@ -61,31 +61,97 @@ along the lava's edge.
   A lizard on his stretch within `NOTICE` gets a
   rear-and-bark (`REAR_TIME`, HUD "watched") then a charge (`CHARGE_SPEED`, slow to turn,
   `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` (a snapping lunge) takes
-  `VITALS.bullHit` (cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
+  `VITALS.bullHit` (60% of health, user ask 2026-12-22; cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
   without a hit counts as dodged. He won't charge into his own cows: anything within `COW_SHELTER`
   of a cow (past half her length) is left alone (`sheltered`). A rival male out on his stretch is
-  charged before the lizard (`intruders`, `quarry`, even mid-charge), and the charge routs him
-  (`onCharge` → `Rivals.rout`, counted in `routs`). Pups come over to a lizard within `PUP_CURIOUS`,
+  charged before the lizard (`intruders`, `quarry`, even mid-charge). Only when his forebody reaches
+  the male (`MAUL_REACH`) is the male routed: the bull lunges and bites for `MAUL_TIME`, the male is
+  thrown flat along the bull's heading (`THROWN_SPEED` for `THROWN_TIME`), then flees (`onCharge` →
+  `Rivals.rout`, counted in `routs`; the user's ask 2026-12-21: not from metres away as the charge
+  starts). While he's after a male there's no "Charge!" banner (`danger` is the lizard's only). Pups come over to a lizard within `PUP_CURIOUS`,
   nudge it (`player.shove`) and go back to their mothers. A nudge wakes the pup's mother: for
   `ALARM_TIME` she sits up and barks, her shelter is off, and the bull comes for the lizard anywhere
   on his stretch or within `ALARM_REACH` of her, from any distance, `ALARM_REACH` further up the sand. The bull's hit and a pup's nudge only count when its forebody
   (head, neck or chest capsules) actually touches the lizard's body (`touching`, skin to skin), not a distance to its middle.
 - **Rival males and females** (`rivals.ts`): each an `Npc`, a `PlayerController` + `LizardVisual`
-  driven by an `InputState` like the island's iguanas. A male warns a lizard within `WARN` of his
-  rock, displaying (`displayNod`, three head-bobs) every 1.8 s; a display back (B, gamepad Y) within
-  `ANSWER` counts an exchange; after `backDown` exchanges (2 young, 4 seasoned, never the old male)
-  he retreats to sulk for `SULK` s, then comes back. Within `CONTACT` it's a shoving match: both are
-  locked head to head and moved by `carry`, the run holds the lizard's input (`BeachRun.held`); he
-  surges (`SURGE`) and eases (`EASE`); holding forward pushes `PLAYER_PUSH`, and a butt (Space, only
-  counted while he eases) adds `BUTT`, both times `vigour(warmth)`. `WIN` either way ends it. The old
-  male (push 2.4) can't be shoved: after one display he comes off his rock and chases the lizard at a
-  walk (`chase`, `CHASE_PACE`) until it's `CHASE_LOSE` ahead, takes to the water or `CHASE_TIME`
-  passes. Charged by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
-  away for the run. Standing on a vacant rock for `CLAIM_TIME` claims it; seeing off the male who
-  comes back for it counts as `defended` (a goal). Only the old male's rock (`OLD_ROCK`, the middle,
-  nearest them) brings a female over; two displays to her (`COURTSHIP`) and she chooses the lizard:
-  the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the shove
-  is weak (`vigour`, down to 0.4).
+  driven by an `InputState` like the island's iguanas. There is no display button and nothing
+  locks the lizard in: the face-off runs on ordinary movement. A male warns a lizard within `WARN`
+  of his rock, displaying (`displayNod`, three head-bobs) every 1.8 s, escalating as it holds its
+  ground the way real males do (`Npc.level`: bobs, then push-ups too, `displayRear` on
+  `LizardModel.rear`, the chest lifted on straightened forelegs; he always faces the lizard, since
+  turned side-on it read as bobbing at nothing). Standing still and facing him (`FACE`), the lizard bobs back on its own
+  (`Rivals.playerDisplayT`, mirroring his level) from `ANSWER_AFTER` into his display; held still to
+  the end it's an exchange, any movement first just cuts it short (nothing counted, no message). An
+  exchange escalates his display and counts for the goal (`displaysAnswered`) but never makes him back
+  down (the user's ask 2026-12-20). Beaten, he slinks off flat (`Npc.flat`, head
+  low) to sulk for `SULK` s, then comes back. The males are drawn at `scale` (young 1, seasoned 1.3, old
+  1.75: the user asked for the bigger ones disproportionately big); their physics bodies stay the
+  lizard's size, and their drawn bodies are kept clear of the lizard's in code.
+  Face-offs are bodies, not a mini-game (`scuffle.ts`, the user's ask 2026-12-21: "organic", the
+  normal controls, a goal you can see rather than bars). The goal: be up on a rock's top (`onRock`)
+  with its male off it for his `Temper.hold` (young 1.5 s, seasoned 1.8, old 3.5; `Rivals.holdTime`);
+  each display rock is sawn off flat (`mesaOf` in props.ts: the mesh clipped at a height and capped
+  with one face, sized to a disc of `flat` of its radius: young 0.7, seasoned 0.6, old 0.55), the face
+  a little paler (salt and old guano), and that face's outline (`DISPLAY_TOPS`) is exactly what
+  counts as on top (user's ask 2026-12-21: make it obvious, part of the rock). A ring fills while that's so and empties when it
+  isn't (`BeachHud.claim`, the only HUD). Bodies touching (`meet`: the closest points of the two
+  drawn midlines, `TOUCH`) push along the line between them (`shove`): each pushes with weight
+  (`Temper.mass`, scale squared) × push × slope (`uphill`, the higher one up to half again) ×
+  facing; the winner's surplus must beat the loser's brace, and slides it back (`SHOVE_SPEED`)
+  through the real world (`PlayerController.shove`), off ledges and down slopes, topping out at
+  `SHOVE_MAX`. Knocks and pushes move each body through a short lag (`FOLLOW`), so a shove builds
+  over a few frames. The males' physics bodies are only lizard-sized, so they and the lizard pass
+  through each other's (`RIVAL_GROUP`): only the drawn bodies meet (user report 2026-12-21: the two
+  physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
+  walking forward into him (× `vigour(warmth)` × `stamina(fullness)`), and braces standing (`LIZARD_BRACE`). A lunge
+  (F, `rearUp`, the males' own move, user ask 2026-12-22; Shift only runs) works with any male within `REAR_NEAR`,
+  whatever he's doing (`lungeTarget`; algae in reach goes before a beaten one), or else F is a bite. The prompt that
+  says "F to eat" by algae says "F to lunge" while one up for a fight is that near (`lungeFirst`; user ask 2026-12-22). Pressed
+  while reeling it still counts for `REAR_BUFFER`. It turns itself up to `REAR_AIM` (10 degrees, user ask) onto the nearest. It rears up (`REAR_TIME`, only
+  turning, off balance), then springs forward (`REAR_SPRING` clears a rock's steep foot, `REAR_SPEED`,
+  for `REAR_LUNGE_FAR` or at most
+  `REAR_LUNGE_TIME`, its speed kept up so the rock's rim doesn't stop it short; right up against him it doesn't spring, or it
+  went clean over him; it pulls up on impact, `REAR_STOP`), hitting `REAR_POWER` times as hard and hardly weaker uphill (`REAR_SLOPE`), up to
+  `REAR_KNOCK_MAX` by his weight, a bowled male staying down `Temper.down`; hook `rivals().lunge`. One that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
+  braced male head on, half again more off balance), with a bounce off a braced heavier one; one
+  that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
+  `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
+  lizard scrambling: a little steering, no running or lunging). A chasing male's shove never bowls it
+  over, and comes again no sooner than `CHASE_REKNOCK`. Caught reared up for his lunge (`gather`, the tell), a male is off balance:
+  that's the moment to lunge into him. (An F gape at a male was tried and dropped, 2026-12-22: the
+  user found it no fun.) Each male's `TEMPERS` (west to east, easiest first):
+  the young male rushes (`RUSH_TIME`, a clumsy shove) then falls back to his rock; the seasoned one
+  braces on his top, shoulders a lizard up there with him, rears up (the tell, `GATHER_TIME`, a big
+  slow pose) and lunges straight ahead (`LUNGE_TIME`, stopping at his top's rim), off balance after
+  (`OFF_TIME`), with a quicker follow-up lunge (`followUp`, 0.6 of the gather) when the lizard is
+  still in reach, and short waits between goes (`WAITS`). With the lizard up on his top he scrambles
+  straight back up at it at a run, turning on the spot first when it's beside him (walking while
+  turning, he only circled it), and lunges again after 0.3 s from 1.4 × `LUNGE_FROM` (user ask
+  2026-12-22: he felt as easy as the young male); the old male (mass 3) is a
+  wall head on, turns slowly, and fights only a lizard on him or up on his rock (`CHASER_ENGAGE`):
+  hanging about below it, after one display he comes off his rock and chases it at a lumbering run
+  (`chase`, `CHASE_STRIDE` 0.85 of the lizard's: luring him is easy) until it's `CHASE_LOSE` ahead,
+  takes to the water or `CHASE_TIME` passes. Once the lizard doubles back nearer his rock than he is,
+  he races home (`RACE_STRIDE` 1.4, user's ask 2026-12-21: running back past him used to win it),
+  and up on his top beside it he leans in and shoulders it off. With the lizard up on his rock, a male
+  holding it, coming back to it or chasing drops that and fights (`warn`, no chase while it's up
+  there; user report 2026-12-21: coming back he used to walk round it for the middle). Any male off his top with the lizard up
+  on it goes straight at it (not round it for the middle; the old male at a race), and one up against
+  it on his rock's flank (`pressing`, `PRESS_GAP`; not the young male) stops its count like one on top. So the old rock is won by leading
+  him down onto the bull's sand:
+  the bull comes for him from anywhere on his beat (he swims over, `CHARGE_SPEED` 1.3x, then rears
+  within `NOTICE`), charges, and routs him when he reaches him. Off his rock's top, any male
+  shoulders his way back up. Scripted players (warm): the young male's rock won in 4 to 12 s; the
+  seasoned one's in about 12 s by a player who stays up top facing him and lunges into his rear-up
+  (pushing and walking alone don't win it in 30 s); the old male can't be shoved off head on nor
+  outrun back to his rock. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
+  away for the run. A vacant rock is won the same way, up on its top for `HOLD_TIME`; a male who
+  comes back for it and is kept off its top as long gives up (`defended`), and up there as
+  long while the lizard's off it, takes it back. Winning either of the others says "Rock 1 won!" (or 2) and that the females are around a better one. Only the old male's rock (`OLD_ROCK`, the middle,
+  nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
+  the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
+  and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
+  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; a lunge while hungry pops a small "Hungry" tag over the lizard, `BeachHud.hungry`; no objective hint for it).
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`; each body is one
   piece lofted tail to bill along a curve, `rigged.curve_loft`, painted in vertex colours: the
   penguin's thin white face line, collar, chest band and speckles; the cormorant's scaled brown
@@ -110,20 +176,27 @@ along the lava's edge.
   Each bird is solid where it's thick (`SolidBody.fitted`: body and head, and a cormorant's neck; wings,
   flippers, feet and tail left out), moved each step; `pushAnimalsOff` runs before the lizard steps.
 Hook `birdTrips()`.
-  The penguin that goes to sea has a nest (`nest.ts`, hook `nest()`, `nestParent`): one egg on the bare
-  lava behind its feet (Galápagos penguins lay in cracks and build nothing). While it's away a Sally
-  Lightfoot crab (the island's crab model and clips) creeps out of the cracks after `WAIT` s and
-  pecks at the egg, breaking it after `PECK_TIME` s at it. The lizard up and about within `SCARE` of the
-  crab sends it running back; standing within `GUARD` of the egg keeps it off. Whole when the parent
-  is back, after the crab came for it: guarded (goal `egg`). The drying cormorant takes a gift of drift
-  seaweed (`seaweed.ts`, hooks `seaweed()`, `placeSeaweed`): a floating clump of the beach's own algae
-  off the point that the lizard noses along (caught on the snout, it goes the way the lizard heads;
-  fronds trail `TRAIL` down, so a swimmer under it catches it too). Brought within `GIFT_REACH` of the
-  cormorant and `EDGE_REACH` of the rock's edge, the bird folds its wings, walks down, takes it in its
+  Two nests on the point (`nest.ts`, hook `nest()`, `nestParent`), each a clutch of two eggs on the bare
+  lava (Galápagos penguins lay two, in cracks, and build nothing). While the penguin that goes to sea is
+  away and the lizard is within `WATCH` (never while it's off elsewhere: user report 2026-12-22, the one
+  egg was lost before it could get there), a Sally Lightfoot crab (the island's crab model and clips)
+  creeps out of the cracks after `WAIT` s for the nearest egg with nobody by it and breaks it after
+  `PECK_TIME` s, then comes for another. The lizard up and about within `SCARE` of the crab sends it
+  running back; standing within `GUARD` of an egg keeps it off that one. The crab kept off by either, and
+  any egg whole when the parent is back: guarded (goal `egg`). Broken eggs are laid again as it next leaves.
+  Either cormorant, standing on its rock, takes a gift of drift seaweed (`seaweed.ts`, hooks `seaweed()`,
+  `placeSeaweed`): a floating clump of the beach's own algae off the point that the lizard noses along
+  (caught on the snout, it goes the way the lizard heads; fronds trail `TRAIL` down, so a swimmer under it
+  catches it too). Brought within `GIFT_REACH` of the bird, on any side (it once had to be within 9 cm of one spot on the
+  rock's edge, and only one bird took it), it washes in as the bird folds its wings, walks down, takes it in its
   bill, carries it to its nest by the rock and displays over it (`courting`: neck snaking, wings half
-  spread) for `DISPLAY_TIME` s, then dries its wings again (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
+  spread) for `DISPLAY_TIME` s, then goes back to what it was doing (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
   (a test samples them); and a bird only swims where there's water under it (`Birds.place` casts
   down past animals and plants): where rock comes up under a swimmer it stands on it, wading in or out.
+
+The display rocks glow (`rockGlow.ts`, the dunes' column and ring): faint amber until it's won, then
+bright gold for the rest of the run once claimed (`Rivals.won`). It changes only then, not when its
+male is beaten, and claiming a side rock shows no message (the old rock's says a female will come).
 
 Creatures are posed only within a few metres of the camera; the rivals and females go to
 `lowDetail` past 1.5 m. None of that touches the simulation.
@@ -143,18 +216,33 @@ about a quarter to a third, too cold to court, so it must bask on the black lava
 35% fullness (`VITALS.beachStartFullness`, and again after going down): a breeding male has fasted
 holding his rock, so it eats the algae on the lava at the waterline (about 100 patches, most in the splash zone and round the tide pools and the reef, so it can graze without standing in the chilling water; hook `algae()`). Up the beach, the cows are
 cover from the bull, their pups the risk. On the lek, only the old male's rock brings a female, and
-he can't be out-displayed or shoved: the lizard lets him chase it down onto the bull's stretch, and
-the bull charges him off. His rock then claimed and the lizard warm, the female comes over.
+he can't be out-displayed, shoved off head on or outrun back to it: the lizard lures him off it with
+his chase and leads him onto the bull's sand. His rock then won and the lizard warm,
+the female comes over. The objective's hint follows the chain in a few words, like the island's:
+ashore, warm (bask), practise on the young male to the west (the HUD arrow points at his
+rock until a rival is beaten), the seasoned one next, then the old male; claim his rock, court her.
 
 ## Run and goals (`run.ts`)
 
 ready → running (first move) → caught or home (chosen). Ashore once up on the sand, or past the
 waterline on the lava. Down, it comes back where it first came ashore (or on the reef if it never
-did), with the rivals and female reset. Goals (7, `GOAL_COUNT`; side goals only. `chosen` is the objective,
+did), with the rivals and female reset. Goals (4, `GOAL_COUNT`; side goals only. `chosen` is the objective,
 and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore and claiming a rock
-are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals): dodge the bull, a pup's
-nudge, guard a penguin's egg from a crab, bring a cormorant seaweed, out-display a rival, win a shove, see off a
-challenger.
+are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals and bobbing back, knocking a rival off and seeing off a challenger, dropped at the user's ask 2026-12-22): dodge the bull, a pup's
+nudge, guard the penguins' eggs from a crab, bring a cormorant seaweed.
+
+## The sea (`Water.toonSeaMaterial`, `src/world/seaLight.ts`)
+
+The beach's sea is its own, in the cel look's style (the user's pick, 2026-12-22). A physically based trial made the sea look better, but it left the cel-shaded trees and animals looking out of place. All of it is shader code, with no textures:
+
+- Depth tints the sea in three flat steps (the thin sheet over the sand, the shallows, the deep).
+- The sky's reflection comes in two Fresnel bands towards the horizon.
+- Sun glints are hard white flecks off small wind waves (per-pixel normals).
+- The foam lace along the wash's leading edge, and a thin trail behind it, are cut out sharp.
+- The toon light shades only the swells and ripples, so the fine waves don't speckle its bands.
+- The ground (`causticGround`, on the beach only) gets hard-edged caustics under the water, timed by `seaUniforms.uSeaTime` (set in `Water.update`). The outline pass skips them, like everything seen through the surface.
+
+Test: `tests/sea.spec.ts` (draws a frame and checks for shader errors).
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 

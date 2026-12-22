@@ -34,8 +34,8 @@ interface BeachHookContext {
   birds: Birds;
   vitals: Vitals;
   wounds: Wounds;
-  display: () => void;
   playerDisplay: () => number;
+  skinDepth: () => number;
   setInput: BeachTestHooks['setInput'];
   viewFrom: BeachTestHooks['viewFrom'];
 }
@@ -75,12 +75,14 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
         speed: player.horizontalSpeed,
         grounded: player.grounded,
         climbing: player.climbing,
+        mounted: player.mount !== null,
         swimming: player.swimming,
         swimPitch: player.swimPitch,
         state: states.state,
       };
     },
     camera: () => ({ ...camera.position, yaw: followCam.yaw, pitch: followCam.pitch, arm: followCam.arm, distance: followCam.distance, faded: fade.faded }),
+    skinDepth: ctx.skinDepth,
     setInput,
     viewFrom,
     teleport: (x, z, yaw, y) => {
@@ -153,21 +155,31 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
         exchanges: r.exchanges,
         displaying: r.npc.displaying,
         challenging: r.challenging,
+        level: r.npc.level,
+        flat: r.npc.flat,
+        phase: r.phase,
+        pose: r.npc.pose,
+        onTop: rivals.onRock(r.rock, r.npc.feet),
+        tumble: r.tumble,
+        knock: Math.hypot(r.knockX, r.knockZ),
       })),
       owner: [...rivals.owner],
-      match: rivals.match && { rival: rivals.rivals.indexOf(rivals.match.rival), push: rivals.match.push, t: rivals.match.t },
       females: rivals.females.map((f) => ({ state: f.state, x: f.npc.feet.x, z: f.npc.feet.z })),
       claiming: rivals.claiming && { ...rivals.claiming },
-      outDisplayed: rivals.outDisplayed,
+      displaysAnswered: rivals.displaysAnswered,
+      won: [...rivals.won],
       shoveWins: rivals.shoveWins,
-      shoveLosses: rivals.shoveLosses,
+      oldBeaten: rivals.oldBeaten,
+      knockOffs: rivals.knockOffs,
+      tumbles: rivals.tumbles,
+      tumble: rivals.tumble,
       claims: rivals.claims,
       defended: rivals.defended,
       courtship: rivals.courtship,
       chosen: rivals.chosen,
       playerDisplay: ctx.playerDisplay(),
+      lunge: rivals.lunge,
     }),
-    display: () => ctx.display(),
     rivalTo: (i, state) => (state === 'routed' ? rivals.rout(i) : rivals.send(i, state)),
     placeRival: (i, x, z, yaw) => {
       const n = rivals.rivals[i].npc;
@@ -184,12 +196,12 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
     birdTrips: () => birds.trips.map((t) => ({ kind: t.species, state: t.state, under: t.bird.under, x: t.bird.pos.x, y: t.bird.pos.y, z: t.bird.pos.z, solid: t.bird.solid.colliders.map((c) => { const p = c.translation(); return Math.hypot(p.x - t.bird.pos.x, p.y - t.bird.pos.y, p.z - t.bird.pos.z); }) })),
     swimLoops: () => SWIM_LOOPS.map((l) => ({ ...l })),
     birdGoals: () => ({ egg: nest.guarded > 0, gift: (birds.seaweed?.given ?? 0) > 0 }),
-    nest: () => ({ state: nest.state, x: nest.pos.x, z: nest.pos.z, egg: { x: nest.eggAt.x, z: nest.eggAt.z }, broken: nest.broken, guarded: nest.guarded, scares: nest.scares, pecked: nest.pecked }),
+    nest: () => ({ state: nest.state, x: nest.pos.x, z: nest.pos.z, eggs: nest.eggs.map((e) => ({ x: e.at.x, z: e.at.z, broken: e.broken })), left: nest.left, guarded: nest.guarded, scares: nest.scares, pecked: nest.pecked }),
     nestParent: (home) => setNestParent(home),
     seaweed: () => {
       const w = birds.seaweed!;
-      const c = birds.cormorants[0];
-      return { state: w.state, x: w.pos.x, y: w.pos.y, z: w.pos.z, shoves: w.shoves, given: w.given, cormorant: { x: c.pos.x, z: c.pos.z, drying: c.drying, courting: c.courting } };
+      const c = birds.cormorants[w.to];
+      return { state: w.state, to: w.to, x: w.pos.x, y: w.pos.y, z: w.pos.z, shoves: w.shoves, given: w.given, cormorant: { x: c.pos.x, z: c.pos.z, drying: c.drying, courting: c.courting } };
     },
     placeSeaweed: (x, z) => {
       const w = birds.seaweed!;

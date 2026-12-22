@@ -19,6 +19,9 @@ import type { ViewCheck } from '../render/viewCheck';
 export type HatchlingPhase = 'burrow' | 'run' | 'freeze' | 'hide' | 'safe' | 'caught' | 'gone';
 
 /** Hatchling tuning: times in s, distances in m. */
+/** A hatchling the lizard walks into is pushed along at this speed (m/s): lighter than a grown iguana (`Iguanas.pushedBy`, 0.06). */
+const BUMP_SPEED = 0.12;
+
 export const HATCHLING = {
   /** How many are out at once, and when the first ones come up after the run starts. */
   count: 4,
@@ -237,6 +240,16 @@ export class Hatchling {
     this.timer = this.between(HATCHLING.nextOut);
   }
 
+  /**
+   * The lizard walking into it: it's pushed along ahead of the lizard, and one sitting frozen (with no
+   * snake watching) scurries on.
+   */
+  bumped(by: PlayerController, dt: number) {
+    if (this.paused || this.body.swimming || (this.phase !== 'run' && this.phase !== 'freeze' && this.phase !== 'hide' && this.phase !== 'safe')) return;
+    this.body.shove(Math.sin(by.yaw) * BUMP_SPEED * dt, Math.cos(by.yaw) * BUMP_SPEED * dt, by.collider);
+    if (this.phase === 'freeze' && this.herd.hunterOf(this.prey)?.state !== 'alert') this.dash();
+  }
+
   private dash() {
     this.phase = 'run';
     this.timer = this.between(HATCHLING.dash);
@@ -358,6 +371,12 @@ export class Hatchlings {
 
   callOff(prey: BodyPrey) {
     this.racers?.callOff(prey);
+  }
+
+  /** The lizard walking into any of them pushes it aside (`Hatchling.bumped`). */
+  pushedBy(lizard: PlayerController, dt: number) {
+    if (lizard.swimming || lizard.climbing) return;
+    for (const h of this.list) if (lizard.blockers.includes(h.body.collider)) h.bumped(lizard, dt);
   }
 
   /** Decisions, before the physics step. */
