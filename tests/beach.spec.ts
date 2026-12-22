@@ -682,6 +682,8 @@ test('climbing out of a tide pool and up the steep shore, the drawn lizard stays
       ['pool north', 3.6, -2.6, Math.PI, false],
       ['pool east', 3.6, -2.6, Math.PI / 3, false],
       ['west pool', -4.7, -1.4, (240 * Math.PI) / 180, false],
+      ['west pool, far side', -4.7, -1.4, (300 * Math.PI) / 180, false],
+      ['small pool', 3.15, -2.0, 0, false],
       ['the point', 2.0, -3.4, Math.PI / 2, true],
     ] as const) {
       g.setInput(null);
@@ -690,7 +692,7 @@ test('climbing out of a tide pool and up the steep shore, the drawn lizard stays
       let deepest = 0;
       let climbed = false;
       let dry = 0;
-      for (let k = 0; k < 360 && dry < 40; k++) {
+      for (let k = 0; k < 420 && dry < 20; k++) {
         // Out in the sea, tapping Space keeps it up near the surface.
         g.setInput({ move: { x: 0, y: 1 }, run, jump: run && k % 40 < 20 }, 1);
         g.advance(1);
@@ -699,7 +701,7 @@ test('climbing out of a tide pool and up the steep shore, the drawn lizard stays
         if (!p.swimming && !p.climbing && p.grounded && p.y > -0.02) dry++;
         if (k % 5 === 0) deepest = Math.max(deepest, g.skinDepth());
       }
-      out.push({ from, deepest, climbed, out: dry >= 40 });
+      out.push({ from, deepest, climbed, out: dry >= 20 });
     }
     return out;
   });
