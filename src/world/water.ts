@@ -3,7 +3,7 @@ import { toonGradient } from '../render/toon';
 import { OCEAN_X0, SEA_DEPTH, WATER_Y } from './shore';
 import { terrainHeight } from './terrain';
 import { LEVEL } from '../level';
-import { hazeFog, NOISE_GLSL, realUniforms } from '../render/realLook';
+import { hazeFog, NOISE_GLSL as REAL_NOISE_GLSL, realUniforms } from '../render/realLook';
 
 const LAGOON = LEVEL === 'lagoon';
 const TUNNELS = LEVEL === 'tunnels';
@@ -235,7 +235,7 @@ export class Water {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);')
         .replace('#include <fog_vertex>', '#include <fog_vertex>\nvRealWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${NOISE_GLSL}\nvarying vec2 vWaterXZ;\nvarying vec3 vRealWorld;`)
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${REAL_NOISE_GLSL}\nvarying vec2 vWaterXZ;\nvarying vec3 vRealWorld;`)
         .replace(
           '#include <color_fragment>',
           /* glsl */ `#include <color_fragment>
