@@ -204,7 +204,7 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
       return g.rivals().won[0];
     });
     const beaten = { state: g.rivals().males[0].state, owner: g.rivals().owner[0], wins: g.rivals().shoveWins, flat: g.rivals().males[0].flat };
-    const message = document.querySelector('.dunes-message')!.textContent;
+    const message = document.querySelector('.notes')!.textContent;
     const claimed = { owner: g.rivals().owner[0], won: g.rivals().won };
     // He comes back for it; kept off its top as long, he gives up: that's defending it.
     g.rivalTo(0, 'return');
@@ -742,5 +742,21 @@ test('by a rival the F prompt says "to lunge", hides during the lunge, and is go
     return { away, near, lunge: g.rivals().lunge, during: prompt() };
   });
   expect(r).toEqual({ away: null, near: 'Fto lunge', lunge: 'gather', during: null });
+  expect(errors).toEqual([]);
+});
+
+test('walking straight off the reef start into the sea, the lizard swims on rather than sticking on the steep bed', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const s = await page.evaluate(() => {
+    const g = window.__beach!;
+    const start = g.player();
+    g.setInput({ move: { x: 0, y: 1 } }, 420);
+    g.advance(420);
+    return { start, end: g.player(), arm: g.camera().arm };
+  });
+  // Wedged, it stopped 0.45 m out with the camera squeezed in to 8 cm.
+  expect(s.end.swimming).toBe(true);
+  expect(s.end.z - s.start.z).toBeGreaterThan(0.8);
+  expect(s.arm).toBeGreaterThan(0.3);
   expect(errors).toEqual([]);
 });

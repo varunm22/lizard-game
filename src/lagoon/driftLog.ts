@@ -102,6 +102,13 @@ export class DriftLog {
   onJammed: (() => void) | null = null;
   onLost: (() => void) | null = null;
   onAfloat: (() => void) | null = null;
+  /**
+   * Whether its pool is draining (the wrack dam broken): until then the still water holds it down on
+   * its keel and no shove works it loose. Null always lets it go.
+   */
+  canLoosen: (() => boolean) | null = null;
+  /** Shoved while the pool still holds it, how long for in all (s): the run's hint turns to the dam. */
+  heldShoves = 0;
   /** Whether a limb from a to b (radius r) hooks on something, and where (the drift wrack racked on the snag). */
   hooksOn: ((a: THREE.Vector3, b: THREE.Vector3, r: number, out: THREE.Vector3) => boolean) | null = null;
   /** Hooked: a twig fork it's caught on, holding it at one point while the current swings it round. */
@@ -168,7 +175,7 @@ export class DriftLog {
     this.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     this.state = 'aground';
     this.pushes = this.reachedChannel = this.lost = 0;
-    this.ridden = 0;
+    this.ridden = this.heldShoves = 0;
   }
 
   /** Another washed into the pool: floating free in the middle of it. */
@@ -282,7 +289,8 @@ export class DriftLog {
     else if (pushing && this.shove(dt)) {
       this.pushes++;
       // Stuck by its keel: shoved enough, it works loose.
-      if (this.state === 'aground' && (this.worked += dt) >= WORK_LOOSE) {
+      if (this.state === 'aground' && this.canLoosen && !this.canLoosen()) this.heldShoves += dt;
+      else if (this.state === 'aground' && (this.worked += dt) >= WORK_LOOSE) {
         this.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
         this.state = 'float';
         this.onAfloat?.();

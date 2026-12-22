@@ -13,13 +13,10 @@ export interface HudVitals {
 /** The card at the start: what each bar in the corner means, and what the stage asks. */
 const INTRO =
   '<h2>Galápagos colony</h2>' +
-  '<b class="food">You wake up starving.</b> Head to the water to forage on algae.<br><br>' +
-  'Your bars, bottom right:' +
-  '<ul><li><b class="health">Health:</b> the hawk and the tortoise\'s feet take it. It mends slowly while you\'re warm and fed.</li>' +
-  '<li><b class="warmth">Warmth:</b> lie still in the sun to bask, best on black lava. Cold slows you down.</li>' +
-  '<li><b class="food">Food:</b> bite algae in the sea with <b>F</b>. It runs down over time.</li>' +
-  '<li><b class="air">Air:</b> runs down under water. Come up before it\'s gone.</li></ul>' +
-  'Then find a way over the <b>lava crack</b> in the forest to the west.<br>' +
+  '<b class="food">You wake up starving.</b> Then find a way over the <b>lava crack</b> to the west.' +
+  '<ul><li><b class="food">Food:</b> bite (<b>F</b>) algae in the sea.</li>' +
+  '<li><b class="warmth">Warmth:</b> lie still in the sun, best on black lava.</li>' +
+  '<li><b class="air">Air:</b> runs down under water. <b class="health">Health:</b> mends warm and fed.</li></ul>' +
   '<span class="go">Move to start.</span>';
 
 const CSS = `

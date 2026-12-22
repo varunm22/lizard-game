@@ -130,7 +130,7 @@ const CREEK_FROM = 1.65;
 /** How fast the creek's water still runs east out in the channel, off its mouth (m/s). */
 const CREEK_JET = 0.06;
 /** How fast the log's pool drains toward the creek's head once the creek is open (m/s). */
-const POOL_DRAIN = 0.03;
+const POOL_DRAIN = 0.07;
 
 /** X of the colony's lava coast on the west side (m) at z: lava west of it, the lagoon east. */
 export function westCoastX(z: number): number {

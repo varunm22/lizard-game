@@ -39,7 +39,7 @@ export const RACER = {
   /** Slower than this counts as holding still. */
   moving: 0.04,
   /** Seconds of watching something move (sooner the closer it is) before the head comes up, and before the chase. */
-  alertAt: 0.06,
+  alertAt: 0.15,
   chaseAt: 1.0,
   /** Close enough that any movement it sees sets it off at once. */
   pounce: 0.4,
@@ -84,6 +84,16 @@ export type RacerState = 'lurk' | 'prowl' | 'alert' | 'chase' | 'strike' | 'sear
 const LIFT: Record<RacerState, number> = { lurk: 0.012, prowl: 0.012, alert: 0.065, chase: 0.018, strike: 0.03, search: 0.014, feed: 0.01, rest: 0.004, return: 0.01 };
 /** Where the obstacle check looks ahead (m), and the clearance it keeps from rocks. */
 const LOOK = 0.16;
+/**
+ * Seen holding still, the watched movement fades at this rate (per second), and an alert snake
+ * looks away once it has watched at least LOOK_AWAY seconds with nothing left of it: short enough
+ * that freezing past one is a pause, not a wait.
+ */
+const NOTICE_FADE = 0.5;
+const LOOK_AWAY = 1.6;
+/** Having looked away, it settles for SETTLE seconds, noticing movement at SETTLED_GAIN of the usual rate: a frozen lizard gets a head start. */
+const SETTLE = 1.5;
+const SETTLED_GAIN = 0.35;
 const MARGIN = 0.02;
 const STEER_EVERY = 4;
 /**
@@ -103,6 +113,8 @@ export class Racer {
   prey: Prey | null = null;
   /** Seconds of movement watched, toward `alertAt` and `chaseAt`. */
   notice = 0;
+  /** Seconds left settling after it looked away from a lizard that froze: it notices movement more slowly. */
+  settle = 0;
   readonly neck = new THREE.Vector3();
   /** Facing of the course it's crawling (yaw, as the lizard's). */
   course: number;
@@ -237,6 +249,7 @@ export class Racers {
     if (r.state === state) return;
     const was = r.state;
     if ((was === 'alert' || was === 'search') && (state === 'lurk' || state === 'return') && r.prey && r.prey.huntable()) this.onLeave?.(r, r.prey);
+    if (was === 'alert' && state === 'lurk') r.settle = SETTLE;
     r.state = state;
     r.timer = 0;
     if (state === 'lurk') r.prowlIn = PROWL.wait + r.rand() * PROWL.waitMore;
@@ -270,6 +283,7 @@ export class Racers {
 
   private stepOne(r: Racer, dt: number) {
     r.timer += dt;
+    r.settle = Math.max(0, r.settle - dt);
     r.sinceStrike += dt;
     const all = this.prey();
     if (r.prey && !r.prey.huntable() && r.state !== 'feed' && r.state !== 'rest') {
@@ -300,13 +314,13 @@ export class Racers {
         if (best) {
           if (r.prey !== best) r.notice = 0;
           r.prey = best;
-          r.notice += dt * (1 + 1.5 * Math.max(0, 1 - bestDist / RACER.sight));
+          r.notice += dt * (1 + 1.5 * Math.max(0, 1 - bestDist / RACER.sight)) * (r.settle > 0 ? SETTLED_GAIN : 1);
           best.feet(r.lastSeen);
           if (r.state !== 'alert' && r.notice > RACER.alertAt) this.to(r, 'alert');
           if (r.notice > RACER.chaseAt || bestDist < RACER.pounce || bestSmell) this.to(r, 'chase');
         } else {
-          r.notice = Math.max(0, r.notice - dt * 0.3);
-          if (r.state === 'alert' && r.timer > 2.5 && r.notice < 0.02) this.to(r, 'lurk');
+          r.notice = Math.max(0, r.notice - dt * NOTICE_FADE);
+          if (r.state === 'alert' && r.timer > LOOK_AWAY && r.notice < 0.02) this.to(r, 'lurk');
         }
         break;
       }

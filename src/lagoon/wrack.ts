@@ -10,14 +10,14 @@ import { CREEK, CREEK_FLOW, current, DAM, depthAt, inChannel, SNAG } from './lay
 const DRAG = 1.5;
 /**
  * How a dam piece gives way. It's jammed in the tangle (`hold`, 1 to 0), and only a hard knock works
- * it loose: a ram at speed takes RAM per m/s over RAM_FROM off it (a fast swim about a third, a slow
- * one under a fifth), a landing on the tangle STOMP per m/s of fall over STOMP_FROM, and pressing on
+ * it loose: a ram at speed takes RAM per m/s over RAM_FROM off it (a fast swim takes a third to a half,
+ * a slow one under a fifth), a landing on the tangle STOMP per m/s of fall over STOMP_FROM, and pressing on
  * it a little more (GRIND per second). A knock passes NEIGHBOUR of itself to the pieces it's tangled
  * with (either side across the creek), and a piece working free tugs LOOSEN off each of them.
  */
-const RAM = 2.4;
+const RAM = 5;
 const RAM_FROM = 0.05;
-const STOMP = 0.7;
+const STOMP = 1;
 const STOMP_FROM = 0.2;
 const GRIND = 0.04;
 const NEIGHBOUR = 0.15;
@@ -27,7 +27,7 @@ const LOOSEN = 0.1;
  * shudder, but still has to be knocked out.
  */
 const SLACK_AT = 4;
-const SLACKEN = 0.15;
+const SLACKEN = 0.08;
 /** Loosening, a piece sags: leaning over this much further (radians) and settling this far (m) by the time it goes. */
 const SAG_LEAN = 0.3;
 const SAG_DROP = 0.025;

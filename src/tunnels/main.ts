@@ -167,9 +167,9 @@ export async function tunnels() {
   };
   run.onHome = () => {
     objective.show(run.objective);
-    const best = run.best === run.time ? 'A new best!' : `Best ${clock(run.best!)}`;
+    const best = run.best === run.time ? 'A new best!' : `Best ${clock(run.best!)}.`;
     messageLeft = null;
-    hud.message(`Out to the sea! ${clock(run.time)}`, `${best}. Across the water, sea lions bask on the outer islet.`, endKeys('tunnels'));
+    hud.message(`Out to the sea! ${clock(run.time)}`, `${best} Across the water, sea lions bask on the outer islet.`, endKeys('tunnels'));
   };
   runKeys('tunnels', run);
 

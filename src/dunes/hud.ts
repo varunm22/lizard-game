@@ -155,7 +155,7 @@ export function createDunesHud(text: HudText = DUNES_TEXT): DunesHud {
   controls.style.cssText =
     'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 14px;border-radius:10px;background:#fffc;' +
     'font:14px system-ui,sans-serif;color:#2f3a2a;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;' +
-    'width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;pointer-events:none';
+    'width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;pointer-events:none;transition:opacity 1.5s ease 3s';
   for (const [keys, does] of text.controls ? [...CONTROLS.slice(0, 3), ...text.controls, ...CONTROLS.slice(3)] : CONTROLS) {
     const item = document.createElement('span');
     item.style.whiteSpace = 'nowrap';
@@ -172,6 +172,8 @@ export function createDunesHud(text: HudText = DUNES_TEXT): DunesHud {
     corner,
     intro(show) {
       intro.classList.toggle('hidden', !show);
+      // The controls row stays a few seconds after the lizard first moves, then fades, as on the island.
+      controls.style.opacity = show ? '1' : '0';
     },
     status(t, b, d, bearing) {
       time.textContent = clock(t);

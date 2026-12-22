@@ -744,3 +744,23 @@ test('a shark pup comes over to circle a swimmer, bites one that suddenly turns 
   expect(s.shy).toBe(true);
   expect(s.closest).toBeGreaterThan(0.15);
 });
+
+test("the dammed pool holds the log: shoved before the wrack is broken it stays aground, and the hint turns to the dam", async ({ page }) => {
+  await bootLagoon(page);
+  const s = await page.evaluate(() => {
+    const g = window.__lagoon!;
+    const before = g.run().objective.hint;
+    const l0 = g.log();
+    const mid = l0.spine[Math.floor(l0.spine.length / 2)];
+    g.teleport(mid.x, mid.z - 0.12, 0, -0.07);
+    g.advance(5);
+    for (let k = 0; k < 20; k++) {
+      g.setInput({ move: { x: 0, y: 1 }, jump: k % 4 === 0 }, 6);
+      g.advance(6);
+    }
+    return { before, log: g.log(), after: g.run().objective.hint };
+  });
+  expect(s.log.state).toBe('aground');
+  expect(s.before).toContain('stuck log');
+  expect(s.after).toMatch(/wrack/i);
+});
