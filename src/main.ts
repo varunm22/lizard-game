@@ -146,6 +146,8 @@ async function main() {
   hawk.solid = SolidBody.fitted(world, hawk.root, Hawk.SOLID);
 
   const fade = new OccluderFade(world, obstacles);
+  const bufferSize = new THREE.Vector2();
+  fade.view = { camera, size: () => renderer.getDrawingBufferSize(bufferSize) };
   const followCam = new FollowCamera(camera, world, player.body, fade.handles);
   followCam.yaw = START.yaw;
 

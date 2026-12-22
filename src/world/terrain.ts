@@ -13,7 +13,6 @@ import { lavaCells, pahoe, pahoehoe } from './basalt';
 import { causticGround } from './seaLight';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
 import { lavaGround } from '../render/lavaDetail';
-import { litterGround } from '../render/litterDetail';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
 import { basinDip, basinFloor, basinGap } from '../island/basin';
 
@@ -96,7 +95,11 @@ function islandGround(x: number, z: number): number {
   const t = Math.max(0, -x - 3.3, (Math.abs(z) - 3.4) * inland);
   // (Except a gap in the west bank, past the lava crack, where it opens on the mangrove lagoon, `island/basin.ts`.)
   const bank = (t < 1 ? 0.3 * t * t : 0.3 + 0.6 * (t - 1)) * (1 - 0.85 * basinGap(z));
-  const land = Math.max(WATER_Y + 0.01, (swell + bumps) * calm + grit + roots + lava + bank);
+  // The forest floor is lumpy, not lawn-flat: hummocks and hollows a hand or two across, where roots,
+  // buried stones and rotted stumps heave the soil (kept off the crack's lips).
+  const lip = Math.abs(x - crackX(z)) - crackHalf(z);
+  const lumps = forest * smoothstep(0.15, 0.4, lip) * (valueNoise(x / 0.25 + 3, z / 0.25 - 11, 81) * 0.022 + valueNoise(x / 0.1 - 5, z / 0.1 + 2, 82) * 0.007);
+  const land = Math.max(WATER_Y + 0.01, (swell + bumps) * calm + grit + roots + lumps + lava + bank);
   const ground = carveShore(x, z, land);
   // Out past the west wall, the bank drops into the mangrove lagoon (`island/basin.ts`).
   const dip = basinDip(x, z);
@@ -118,9 +121,8 @@ function slopeAt(x: number, z: number): number {
 const GRASS = new THREE.Color(0xa7ae62);
 const DRY = new THREE.Color(0x8f9a50);
 const SOIL = new THREE.Color(0x8d6b4b);
-/** Leaf litter and moss under the trees. */
+/** Leaf litter under the trees. */
 const LITTER = new THREE.Color(0x5e4b35);
-const FOREST_MOSS = new THREE.Color(0x5a7834);
 const DRY_LEAVES = new THREE.Color(0x7d6446);
 const DAMP_SOIL = new THREE.Color(0x3f3226);
 /** Pale coral sand, darker where the waves wet it. */
@@ -144,13 +146,12 @@ function islandColour(x: number, z: number, y: number, c: THREE.Color) {
   c.lerp(SOIL, Math.max(smoothstep(0.25, 0.6, patch), smoothstep(0.35, 0.8, slopeAt(x, z))));
   const forest = forestCover(x, z);
   if (forest > 0) {
-    // Leaf litter over dark soil, mottled at two scales: drifts of paler dry leaves, damp dark
-    // hollows, and only small cushions of moss (the moss rings round trunks, rocks and logs are
-    // coloured in by `forestFloor.ts`). Ragged into the grass at the forest's edge.
+    // Leaf litter over dark soil, mottled softly at two scales (the litter itself is modelled,
+    // `forestFloor.ts`, as are the moss rings round trunks, rocks and logs), ragged into the grass at
+    // the forest's edge.
     const drift = valueNoise(x / 0.6 + 7, z / 0.6 - 3, 31);
     const fine = valueNoise(x / 0.13 - 4, z / 0.13 + 8, 32);
-    tmp.copy(LITTER).lerp(DRY_LEAVES, smoothstep(0.0, 0.6, drift + 0.3 * fine)).lerp(DAMP_SOIL, smoothstep(0.1, 0.6, -drift + 0.4 * fine));
-    tmp.lerp(FOREST_MOSS, 0.75 * smoothstep(0.45, 0.75, valueNoise(x / 0.2 + 13, z / 0.2 - 5, 35)));
+    tmp.copy(LITTER).lerp(DRY_LEAVES, 0.5 * smoothstep(0.0, 0.7, drift + 0.3 * fine)).lerp(DAMP_SOIL, 0.6 * smoothstep(0.1, 0.7, -drift + 0.4 * fine));
     c.lerp(tmp, smoothstep(0.05, 0.6, forest + 0.25 * fine));
   }
   // Wave-wetted in a band at the waterline; further down, the water itself does the tinting.
@@ -226,12 +227,6 @@ function groundGrid(size: number, cells: number, skip?: (x: number, z: number) =
     for (let i = 0; i < n * n; i++) lava[i] = LAVA_AT(positions[i * 3], positions[i * 3 + 2]);
     geo.setAttribute('aLava', new THREE.BufferAttribute(lava, 1));
   }
-  if (LEVEL === 'island') {
-    // How much of each vertex is forest floor, for the leaf litter drawn per pixel (`litterGround`).
-    const litter = new Float32Array(n * n);
-    for (let i = 0; i < n * n; i++) litter[i] = islandLitter(positions[i * 3], positions[i * 3 + 2]);
-    geo.setAttribute('aLitter', new THREE.BufferAttribute(litter, 1));
-  }
   return geo;
 }
 
@@ -264,12 +259,6 @@ export function groundHeight(x: number, z: number): number | null {
   return b + (down - b) * (1 - fu) + (right - b) * (1 - fv);
 }
 
-/** How much of the island's ground at (x, z) is littered forest floor: under the trees, but not on lava, sand, the crack or the lagoon's mud. */
-function islandLitter(x: number, z: number): number {
-  const lip = Math.abs(x - crackX(z)) - crackHalf(z);
-  return forestCover(x, z) * (1 - lavaCover(x, z)) * (1 - sandCover(x, z)) * smoothstep(0.03, 0.12, lip) * (1 - smoothstep(0.05, 0.3, basinDip(x, z)));
-}
-
 /** Where the ground is bare pahoehoe (0 to 1), on the stages whose lava gets its detail per pixel. */
 const LAVA_AT = LEVEL === 'island' ? lavaCover : LEVEL === 'lagoon' ? lagoonLava : null;
 
@@ -283,7 +272,6 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   if (LEVEL === 'dunes') rippleSand(material as THREE.MeshToonMaterial);
   if (LAVA_AT) lavaGround(material, WATER_Y);
-  if (LEVEL === 'island') litterGround(material);
   // The beach's sea throws caustics on the sand under it.
   if (LEVEL === 'beach') causticGround(material as THREE.MeshToonMaterial);
   const inner = new THREE.Mesh(groundGrid(TERRAIN_SIZE, CELLS), material);

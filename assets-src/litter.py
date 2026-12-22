@@ -18,11 +18,16 @@ vertex), each object lying on z = 0 at the origin:
 - twig_0..3: thin forked twigs along X, resting on the ground.
 - branch_0/1: fallen branches along X with side twigs, lichen and moss; extras `radius` and
   `length`: the game's collider is a capsule of that radius along X at height `radius`.
+- chip_0..3: cheap leaves for the thick of the litter, 6 triangles each: a pointed blade folded on its
+  midrib, ~3 cm, in different shades.
 - bark_0: a curled strip of shed bark.
 - stone_0..3: lava stones, convex (collider = hull), about 1 m across, flat base at z = -0.55 *
   squash, mossy on top, lichen spotted; the game scales and sinks them.
 - pebble_0/1: small bare scoria, likewise ~1 m and scaled down a long way.
 - moss_0: a low moss cushion, ~1 m across, 0.3 m high, scaled down to a few centimetres.
+- root_0..3: a surface root running out along +X from the origin (a trunk's foot), arching out of
+  the soil and diving back in, knobbly, mossy on top; extras `roots`: its solid core as capsules,
+  7 floats each (both ends in Blender axes, Z up, and a radius), as the fig tree's.
 - fungus_0: a little cluster of brown mushrooms on thin stems, ~2 cm across.
 
 Everything draws from its own generator (SEED), so nothing in props.glb changes.
@@ -122,6 +127,24 @@ def leaf(rng, length, width_k, colours, curl, serrate=True, petiole=0.08):
     a = mb.vert((0, -0.0007, 0.0008), C['leaf_brown'])
     b = mb.vert((0, 0.0007, 0.0008), C['leaf_brown'])
     mb.face(a, b, grid[0][2], grid[0][0])
+    return mb
+
+
+def chip(rng, length, colours):
+    """A cheap dead leaf for the carpet of litter: a pointed six-sided blade folded along its midrib,
+    one corner curled up, six triangles round a raised centre."""
+    mb = MeshBuilder()
+    base, mid, edge = colours
+    w = length * rng.uniform(0.3, 0.42)
+    curl = rng.uniform(0.0, 0.25) * length
+    fold = w * 0.18
+    pts = [(0.0, 0.0, 0.0005), (length * 0.3, w * 0.5, 0.0005 + curl * 0.3), (length * 0.7, w * 0.38, 0.0005 + curl),
+           (length, 0.0, 0.0005 + curl * 0.6), (length * 0.7, -w * 0.38, 0.0005), (length * 0.3, -w * 0.5, 0.0005)]
+    cols = [mid, edge, edge, edge, base, base]
+    ring = [mb.vert(p, c) for p, c in zip(pts, cols)]
+    centre = mb.vert((length * 0.45, 0.0, 0.0005 + fold * 0.6), mix(base, C['rib'], 0.25))
+    for k in range(6):
+        mb.face(centre, ring[(k + 1) % 6], ring[k])
     return mb
 
 
@@ -281,6 +304,40 @@ def moss_cushion(rng):
     return mb
 
 
+def root(rng, length, r0):
+    """A surface root: out from the trunk's foot along +X, half buried where it leaves the trunk,
+    humping up over the soil a little way out and sinking back under it toward its end, snaking
+    side to side and thinning as it goes, knobbly bark, moss along its top. Returns the mesh and
+    its capsules (two along its length, sunk to the visible hump)."""
+    mb = MeshBuilder()
+    seed = rng.random() * 40
+    steps = 8
+    hump = rng.uniform(0.35, 0.7)
+    sway = rng.uniform(-0.12, 0.12)
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        r = r0 * (1 - 0.75 * t)
+        # Centre height: half sunk at the trunk, up to sitting on the soil at the hump, under by the end.
+        z = r * (0.1 + 0.9 * math.sin(math.pi * min(1.0, t / (hump * 1.6))) ** 0.8) - r * 1.2 * max(0.0, t - 0.75) * 4
+        y = length * (sway * t + 0.04 * math.sin(t * 7 + seed))
+        pts.append(Vector((t * length - r0 * 0.4, y, z)))
+
+    def col(co, s):
+        co = Vector(co)
+        n = noise.noise(co * 50 + Vector((seed, 0, 0))) * 0.5 + 0.5
+        c = mix(C['twig'], C['twig_grey'], n * 1.2)
+        top = max(0.0, (co.z - (pts[min(int(s * steps), steps)].z)) / (r0 * 0.5))
+        return mix(c, C['moss'], min(1.0, top) * max(0.0, noise.noise(co * 30 + Vector((0, seed, 0))) + 0.4))
+
+    tube(mb, pts, lambda s: r0 * (1 - 0.75 * s), col, sides=6, rough=0.22, seed=seed)
+    caps = []
+    for a, b in ((0, steps // 2), (steps // 2, int(steps * 0.8))):
+        ra = r0 * (1 - 0.75 * b / steps)
+        caps += [pts[a].x, pts[a].y, pts[a].z, pts[b].x, pts[b].y, pts[b].z, ra * 0.9]
+    return mb, caps
+
+
 def fungus(rng):
     """A cluster of small brown mushrooms: a thin pale stem each and a domed cap, pale gills under."""
     mb = MeshBuilder()
@@ -331,6 +388,16 @@ def main():
         objects.append(make_object(f'twig_{i}', twig(rng, length, radius, forks), mat))
     for i, (length, radius) in enumerate(((0.42, 0.011), (0.32, 0.008))):
         objects.append(make_object(f'branch_{i}', branch(rng, length, radius), mat, extras={'radius': radius, 'length': length}))
+    # Cheap leaves, from their own generator so the pieces above stay as they were.
+    crng = random.Random(SEED + 2)
+    chip_shades = (
+        (C['leaf_brown'], C['leaf_dark'], C['leaf_dark']),
+        (C['leaf_tan'], C['leaf_brown'], C['leaf_dark']),
+        (C['leaf_dark'], C['leaf_brown'], C['leaf_dark']),
+        (C['leaf_olive'], C['leaf_brown'], C['leaf_brown']),
+    )
+    for i, length in enumerate((0.03, 0.026, 0.036, 0.022)):
+        objects.append(make_object(f'chip_{i}', chip(crng, length, chip_shades[i]), mat))
     objects.append(make_object('bark_0', bark_strip(rng, 0.05, 0.022), mat))
     for i, (squash, moss) in enumerate(((0.6, 1.0), (0.8, 0.7), (0.5, 0.9), (0.7, 0.3))):
         objects.append(make_object(f'stone_{i}', stone(rng, squash, STONE, moss), mat, smooth=False, extras={'squash': squash}))
@@ -338,6 +405,11 @@ def main():
         objects.append(make_object(f'pebble_{i}', stone(rng, squash, SCORIA), mat, smooth=False))
     objects.append(make_object('moss_0', moss_cushion(rng), mat))
     objects.append(make_object('fungus_0', fungus(rng), mat))
+    # Roots draw from their own generator, so the pieces above stay as they were.
+    rrng = random.Random(SEED + 1)
+    for i, (length, r0) in enumerate(((0.3, 0.016), (0.22, 0.012), (0.36, 0.019), (0.18, 0.01))):
+        mb, caps = root(rrng, length, r0)
+        objects.append(make_object(f'root_{i}', mb, mat, extras={'roots': caps}))
     for i, obj in enumerate(objects):
         obj.location.x = i * 1.2
 

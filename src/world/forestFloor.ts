@@ -6,7 +6,7 @@ import { toonGradient } from '../render/toon';
 import { lineWeight } from '../render/cel';
 import { rng, smoothstep, valueNoise } from './noise';
 import { forestCover, lavaCover, SPAWN } from './layout';
-import { TERRAIN_SIZE, terrainHeight } from './terrain';
+import { groundHeight, TERRAIN_SIZE, terrainHeight } from './terrain';
 import { covers, hull, type Obstacle } from './obstacles';
 
 /**
@@ -30,6 +30,8 @@ const SEED = 97;
 /** Litter is merged per square tile this wide (m), and only drawn within DRAW_REACH of the camera. */
 const TILE = 1;
 const DRAW_REACH = 3.2;
+/** The fine litter (the thick of the leaves, leaf bits, grit) is only drawn this near (m). */
+const NEAR_REACH = 1.8;
 
 export interface ForestFloorOptions {
   /** Everything already standing: the new stones and branches keep clear of it. */
@@ -43,7 +45,7 @@ export interface ForestFloorOptions {
 export class ForestFloor {
   /** The stones and branches, solid like the other props. */
   readonly obstacles: Obstacle[] = [];
-  private tiles: THREE.Mesh[] = [];
+  private tiles: { mesh: THREE.Mesh; reach: number }[] = [];
 
   static async load(url: string, scene: THREE.Scene, world: RAPIER.World, options: ForestFloorOptions) {
     const gltf = await loadGltf(url);
@@ -132,7 +134,7 @@ export class ForestFloor {
       const rot = new THREE.Quaternion().setFromAxisAngle(Y, range(0, 2 * Math.PI));
       const sink = range(0.3, 0.55);
       const y = lowGround(x, z, r * 0.7) - box.min.y * s - sink * (box.max.y - box.min.y) * s;
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, material.clone());
       mesh.position.set(x, y, z);
       mesh.quaternion.copy(rot);
       mesh.scale.setScalar(s);
@@ -176,7 +178,7 @@ export class ForestFloor {
       const sag = Math.min(0, ...[-0.5, 0, 0.5].map((t) => terrainHeight(x + axis.x * t, z + axis.z * t) - (ya + yb) / 2 - ((yb - ya) / 2) * t));
       const pitch = Math.atan2(yb - ya, 2 * half);
       const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, pitch, 'YXZ'));
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, material.clone());
       mesh.position.set(x, (ya + yb) / 2 + sag - 0.2 * r, z);
       mesh.quaternion.copy(rot);
       mesh.scale.setScalar(s);
@@ -197,19 +199,21 @@ export class ForestFloor {
     const q = new THREE.Quaternion();
     const tint = new THREE.Color();
     const solidNow = all();
-    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number } = {}) => {
+    const built = (x: number, z: number) => groundHeight(x, z) ?? terrainHeight(x, z);
+    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean } = {}) => {
       if (Math.abs(x) > edge || Math.abs(z) > edge || keepClear(x, z, 0.01)) return;
       const src = need(name).geometry;
       const yaw = range(0, 2 * Math.PI);
-      // Laid on the slope of the ground under it.
+      // Laid on the slope of the ground as built (its triangles, not the curve they sample, which
+      // the lumps would bury it under).
       const e = 0.02;
-      const dx = (terrainHeight(x + e, z) - terrainHeight(x - e, z)) / (2 * e);
-      const dz = (terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e);
+      const dx = (built(x + e, z) - built(x - e, z)) / (2 * e);
+      const dz = (built(x, z + e) - built(x, z - e)) / (2 * e);
       const up = new THREE.Vector3(-dx, 1, -dz).normalize();
       q.setFromUnitVectors(Y, up).multiply(new THREE.Quaternion().setFromAxisAngle(Y, yaw));
       if (opts.tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), range(-0.1, 0.1)));
       const box = src.boundingBox!;
-      const y = terrainHeight(x, z) - (opts.sink ?? 0) * (box.max.y - box.min.y) * scale;
+      const y = built(x, z) + (opts.lift ?? 0) - (opts.sink ?? 0) * (box.max.y - box.min.y) * scale;
       m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale, scale));
       const g = src.clone().applyMatrix4(m);
       // Each piece its own shade, a little lighter or darker, warmer or greyer.
@@ -218,27 +222,77 @@ export class ForestFloor {
       const col = g.getAttribute('color') as THREE.BufferAttribute;
       const dim = 1 - range(0, k);
       for (let i = 0; i < col.count; i++) col.setXYZ(i, col.getX(i) * tint.r * dim, col.getY(i) * tint.g * dim, col.getZ(i) * tint.b * dim);
-      const key = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      const key = `${opts.near ? 'n' : 'f'}${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
       const list = pieces.get(key) ?? [];
       list.push(g);
       pieces.set(key, list);
     };
     /** Not inside a stone, branch, log or trunk. */
     const bare = (x: number, z: number, r = 0) => !solidNow.some((o) => covers(o, x, z, r));
+    // Surface roots: three to five out from the foot of each forest tree, humping over the soil
+    // and diving back in, solid like the fig tree's (a capsule along each stretch).
+    const roots = named('root_');
+    const rootAxis = new THREE.Vector3();
+    for (const t of trees) {
+      if (woods(t.position.x, t.position.z) < 0.45) continue;
+      const n = 3 + Math.floor(rand() * 3);
+      const turn = range(0, 2 * Math.PI);
+      for (let j = 0; j < n; j++) {
+        const { geometry, extras } = need(pick(roots));
+        const yaw = turn + (j / n) * 2 * Math.PI + range(-0.4, 0.4);
+        const s = (t.radius / 0.075) * range(0.8, 1.15);
+        const dx = Math.cos(yaw);
+        const dz = -Math.sin(yaw);
+        const reach = geometry.boundingBox!.max.x * s;
+        const along = [0.3, 0.6, 1].map((f) => [t.position.x + dx * (t.radius * 0.8 + reach * f), t.position.z + dz * (t.radius * 0.8 + reach * f)] as const);
+        if (along.some(([ax, az]) => keepClear(ax, az, 0.02) || Math.abs(ax) > edge || Math.abs(az) > edge || all().some((o) => o !== t && covers(o, ax, az, 0.02)))) continue;
+        const x = t.position.x + dx * t.radius * 0.8;
+        const z = t.position.z + dz * t.radius * 0.8;
+        const y = built(x, z);
+        const rot = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
+        m.compose(new THREE.Vector3(x, y, z), rot, new THREE.Vector3(s, s, s));
+        const g = geometry.clone().applyMatrix4(m);
+        const key = `f${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+        pieces.set(key, [...(pieces.get(key) ?? []), g]);
+        const caps = (extras as unknown as { roots?: number[] }).roots ?? [];
+        for (let k = 0; k + 7 <= caps.length; k += 7) {
+          const a = new THREE.Vector3(caps[k], caps[k + 2], -caps[k + 1]).multiplyScalar(s).applyQuaternion(rot).add(new THREE.Vector3(x, y, z));
+          const b = new THREE.Vector3(caps[k + 3], caps[k + 5], -caps[k + 4]).multiplyScalar(s).applyQuaternion(rot).add(new THREE.Vector3(x, y, z));
+          const r = caps[k + 6] * s;
+          rootAxis.subVectors(b, a);
+          const len = rootAxis.length();
+          const mid = a.clone().add(b).multiplyScalar(0.5);
+          const q2 = new THREE.Quaternion().setFromUnitVectors(Y, rootAxis.normalize());
+          world.createCollider(
+            RAPIER.ColliderDesc.capsule(len / 2, r).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q2.x, y: q2.y, z: q2.z, w: q2.w }).setFriction(0.9),
+          );
+        }
+      }
+    }
     const leaves = named('leaf_');
     const leaflets = named('leaflet_');
     const twigs = named('twig_');
     const pebbles = named('pebble_');
-    // Leaves: scattered by tries over the whole island, kept by how littered the spot is; drifts
-    // pile up where the noise says, and they thin out to nothing at the forest's edge.
-    for (let i = 0; i < 26000; i++) {
+    // Leaves: scattered by tries over the whole island, kept by how littered the spot is, mostly in
+    // little drifts of several overlapping leaves stacked on each other, thinning out to nothing at
+    // the forest's edge.
+    for (let i = 0; i < 12000; i++) {
       const x = range(-edge, edge);
       const z = range(-edge, edge);
       const c = canopy(x, z);
       const keep = rand();
       if (c < 0.05 || keep > c * c * 0.9 || !bare(x, z, 0.01)) continue;
-      if (rand() < 0.6) put(pick(leaves), x, z, range(0.5, 1.2), { tilt: true, shade: 0.3 });
-      else put(pick(leaflets), x, z, range(0.7, 1.4), { tilt: true, shade: 0.3 });
+      const n = 1 + Math.floor(rand() ** 2 * 8 * c);
+      for (let j = 0; j < n; j++) {
+        const a = range(0, 2 * Math.PI);
+        const d = j === 0 ? 0 : range(0.01, 0.06);
+        const lx = x + Math.cos(a) * d;
+        const lz = z + Math.sin(a) * d;
+        if (!bare(lx, lz, 0.005)) continue;
+        const lift = 0.0007 * j;
+        if (rand() < 0.6) put(pick(leaves), lx, lz, range(0.5, 1.2), { tilt: true, shade: 0.3, lift });
+        else put(pick(leaflets), lx, lz, range(0.7, 1.4), { tilt: true, shade: 0.3, lift });
+      }
     }
     // Twigs and bark, fewer, longer pieces; some lie across each other.
     for (let i = 0; i < 5000; i++) {
@@ -272,6 +326,19 @@ export class ForestFloor {
         else if (o.kind !== 'rock' && rand() < 0.5) put('fungus_0', x, z, range(0.7, 1.3), { shade: 0.1 });
       }
     }
+    // The thick of it, only drawn close up: a carpet of leaves and leaf bits over the soil
+    // everywhere under the trees, small twig ends and grit between, all lying in the lumps of the ground.
+    const chips = named('chip_');
+    for (let i = 0; i < 160000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const c = canopy(x, z);
+      if (c < 0.1 || rand() > c || !bare(x, z, 0.006)) continue;
+      const kind = rand();
+      if (kind < 0.93) put(pick(chips), x, z, range(0.6, 1.5), { tilt: true, shade: 0.35, lift: rand() * 0.0025, near: true });
+      else if (kind < 0.97) put('twig_3', x, z, range(0.4, 0.9), { shade: 0.2, near: true });
+      else put(pick(pebbles), x, z, range(0.003, 0.007), { sink: 0.4, shade: 0.15, near: true });
+    }
     for (const [key, list] of pieces) {
       const merged = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
@@ -281,7 +348,7 @@ export class ForestFloor {
       mesh.name = `litter-${key}`;
       mesh.receiveShadow = true;
       scene.add(mesh);
-      this.tiles.push(mesh);
+      this.tiles.push({ mesh, reach: key.startsWith('n') ? NEAR_REACH : DRAW_REACH });
     }
 
     if (ground) mossRings(ground, solidNow, woods);
@@ -289,9 +356,9 @@ export class ForestFloor {
 
   /** Show only the litter near the camera: past DRAW_REACH a leaf is a speck in the fog. */
   update(camera: THREE.Vector3) {
-    for (const t of this.tiles) {
-      const c = t.geometry.boundingSphere!.center;
-      t.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < DRAW_REACH + TILE * 0.71;
+    for (const { mesh, reach } of this.tiles) {
+      const c = mesh.geometry.boundingSphere!.center;
+      mesh.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < reach + TILE * 0.71;
     }
   }
 }
