@@ -121,7 +121,7 @@ export class PlayerController {
   prevSwimPitch = 0;
 
   /** The climb in progress. */
-  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number; bank: boolean } | null = null;
+  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number; bank: boolean; path?: number[] } | null = null;
   /** Forward input last step was mostly stopped by something ahead. */
   private blockedAhead = false;
   private vy = 0;
@@ -496,15 +496,7 @@ export class PlayerController {
       this.vy = Math.min(this.vy, 0);
     }
     this.kcc.computeColliderMovement(this.collider, this.desired);
-    let moved = this.kcc.computedMovement();
-    // Rising while pressed against a slope, the controller can jam and not move at all: then it
-    // rises straight up along the slope instead.
-    if (this.desired.y > 0 && moved.y < this.desired.y * JAM_SHARE) {
-      const along = moved;
-      this.kcc.computeColliderMovement(this.collider, { x: 0, y: this.desired.y, z: 0 });
-      moved = this.kcc.computedMovement();
-      if (moved.y <= along.y) moved = along;
-    }
+    const moved = this.kcc.computedMovement();
     // Rapier counts ground a centimetre or two below as grounded; drifting down freely isn't.
     this.grounded = this.kcc.computedGrounded() && this.desired.y <= 0 && moved.y > this.desired.y + 1e-5;
     // Gliding down the bed, the controller can carry the body further than asked. Never move
@@ -623,28 +615,42 @@ export class PlayerController {
     if (this.bankReach <= 0) return false;
     const p = this.position;
     const feetY = p.y - centreAboveFeet();
-    const groundAt = (s: number) => groundHeight(p.x + fx * s, p.z + fz * s);
-    for (let s = BANK_STEP; s <= BANK_SCAN + 1e-6; s += BANK_STEP) {
-      const top = groundAt(s);
-      if (top === null || top > feetY + this.bankReach) return false;
-      // Bare all the way: nothing standing on the ground there, within the body's height.
+    // The ground, or a low stone lying on it; null off the edge or where something taller stands.
+    const surfaceAt = (s: number) => {
       const x = p.x + fx * s;
       const z = p.z + fz * s;
-      const over = Math.max(top, feetY) + 2 * centreAboveFeet();
-      if (over - top > BANK_MATCH && this.blocked(x, over, z, x, top + BANK_MATCH, z)) return false;
+      const ground = groundHeight(x, z);
+      if (ground === null) return null;
+      const over = Math.max(ground, feetY) + 2 * centreAboveFeet();
+      this.supportRay.origin = { x, y: over, z };
+      const hit = this.world.castRay(this.supportRay, over - ground, true, undefined, this.climbGroups, undefined, this.body);
+      const y = hit ? over - hit.timeOfImpact : ground;
+      return y - ground < CLIMB_MIN ? y : null;
+    };
+    const path = [feetY];
+    for (let s = BANK_STEP; s <= BANK_SCAN + 1e-6; s += BANK_STEP) {
+      const top = surfaceAt(s);
+      if (top === null || top > feetY + this.bankReach) return false;
+      path.push(top);
       if (top < minTop || top < feetY + CLIMB_MIN) continue;
       let highest = top;
-      for (let r = -BANK_ROOM; r <= BANK_ROOM + 1e-6; r += BANK_STEP) highest = Math.max(highest, groundAt(s + r) ?? Infinity);
+      for (let r = -BANK_ROOM; r <= BANK_ROOM + 1e-6; r += BANK_STEP) highest = Math.max(highest, groundHeight(p.x + fx * (s + r), p.z + fz * (s + r)) ?? Infinity);
       const lift = Math.max(0.001, highest - top - M.skin);
       if (lift > CLIMB_LIFT) continue;
-      const to = new THREE.Vector3(x, top + centreAboveFeet() + lift, z);
+      const to = new THREE.Vector3(p.x + fx * s, top + centreAboveFeet() + lift, p.z + fz * s);
       if (this.world.intersectionWithShape(to, this.bodyRotation(this.yaw), this.collider.shape, undefined, undefined, undefined, this.body)) continue;
-      this.climb = { from: p.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * (top - feetY), top, bank: true };
+      this.climb = { from: p.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * (top - feetY), top, bank: true, path };
       this.vy = 0;
       this.jumping = false;
       return true;
     }
     return false;
+  }
+
+  /** Height of a bank climb's surface `s` metres along it. */
+  private pathAt(path: number[], s: number): number {
+    const i = Math.min(Math.floor(s / BANK_STEP), path.length - 2);
+    return path[i] + (path[i + 1] - path[i]) * Math.min(1, s / BANK_STEP - i);
   }
 
   /** Whether anything lies on the straight line from one point to another (other than the lizard). */
@@ -669,7 +675,7 @@ export class PlayerController {
     const z = c.from.z + (c.to.z - c.from.z) * over;
     let y = c.from.y + (c.to.y - c.from.y) * rise;
     // Up a bank there's no rim to clear: it goes up the face, not up and then across.
-    const bank = c.bank ? groundHeight(x, z) : null;
+    const bank = c.path ? this.pathAt(c.path, Math.hypot(x - c.from.x, z - c.from.z)) : c.bank ? groundHeight(x, z) : null;
     if (bank !== null) y = Math.min(c.to.y, Math.max(c.from.y, bank + centreAboveFeet()));
     this.position.set(x, y, z);
     this.body.setNextKinematicTranslation(this.position);
