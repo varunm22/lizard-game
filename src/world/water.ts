@@ -3,6 +3,7 @@ import { toonGradient } from '../render/toon';
 import { OCEAN_X0, SEA_DEPTH, WATER_Y } from './shore';
 import { terrainHeight } from './terrain';
 import { LEVEL } from '../level';
+import { PALETTE } from '../render/scene';
 import { hazeFog, NOISE_GLSL as REAL_NOISE_GLSL, realUniforms } from '../render/realLook';
 
 const LAGOON = LEVEL === 'lagoon';
@@ -210,6 +211,92 @@ export class Water {
     this.mesh.renderOrder = 1;
     this.mesh.name = 'water';
     scene.add(this.mesh);
+  }
+
+  /**
+   * The new sea drawn in the cel look's own style (`realLook.ts`, look 'water'): the realistic
+   * sea's features in hard-edged bands. Depth tints it in three flat steps; the sky's reflection
+   * comes in two bands towards the horizon; sun glints are hard white flecks off the small wind
+   * waves; the foam lace along the wash is cut out sharp. The toon light still shades only the
+   * swells and ripples, so the fine waves don't speckle its bands.
+   */
+  toonSeaMaterial(): THREE.MeshToonMaterial {
+    const material = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: toonGradient(),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const sky = { value: new THREE.Color(PALETTE.sky) };
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms, realUniforms, { uSkyTint: sky });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\nvarying vec2 vWaterXZ;`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${REAL_NOISE_GLSL}\nvarying vec2 vWaterXZ;\nuniform vec3 uSkyTint;\nuniform vec3 uRealSun;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          /* glsl */ `#include <color_fragment>
+          vec2 p = vWaterXZ;
+          float depth = seaDepth(p);
+          // Three flat steps of colour and clearness: the thin sheet over the sand, the shallows, the deep.
+          float shelf = smoothstep(0.025, 0.03, depth);
+          float deep = smoothstep(0.13, 0.14, depth);
+          diffuseColor.rgb = mix(mix(vec3(0.5, 0.9, 0.84), vec3(0.2, 0.72, 0.74), shelf), vec3(0.1, 0.42, 0.6), deep);
+          diffuseColor.a = mix(mix(0.22, 0.5, shelf), 0.86, deep);
+          // Foam lace along the wash's leading edge, and a thin trail behind it, cut out sharp.
+          float wash = 0.004 + 0.003 * sin(uTime * 0.9 + p.y * 2.3) + 0.0015 * sin(uTime * 2.1 - p.y * 5.0);
+          float lace = rlFbm(p * 45.0 + vec2(uTime * 0.25, -uTime * 0.15));
+          float edgeLine = step(abs(depth - wash - 0.001), 0.0012) * step(0.47, lace);
+          float trail = step(depth, wash + 0.005) * step(0.0015, depth) * step(abs(lace - 0.55), 0.02);
+          float shoreFoam = max(edgeLine, trail);
+          const float E = 0.0015;
+          vec2 dx = p + vec2(E, 0.0);
+          vec2 dz = p + vec2(0.0, E);
+          vec2 rings = rippleHeight(p);
+          float h = swellHeight(p) + rings.x;
+          vec2 slope = (vec2(swellHeight(dx) + rippleHeight(dx).x, swellHeight(dz) + rippleHeight(dz).x) - h) / E;
+          // The small wind waves, for the reflection and glints only.
+          float t = uTime;
+          vec2 fine = slope;
+          fine += 0.05 * cos(dot(p, vec2(61.0, 23.0)) - t * 3.1) * vec2(61.0, 23.0) / 65.0;
+          fine += 0.04 * cos(dot(p, vec2(-37.0, 71.0)) - t * 3.7) * vec2(-37.0, 71.0) / 80.0;
+          fine += 0.03 * cos(dot(p, vec2(113.0, -54.0)) - t * 5.3) * vec2(113.0, -54.0) / 125.0;
+          vec2 q = p * 90.0 + vec2(t * 0.6, t * 0.35);
+          fine += 0.06 * vec2(rlNoise(q + vec2(0.05, 0.0)) - rlNoise(q - vec2(0.05, 0.0)), rlNoise(q + vec2(0.0, 0.05)) - rlNoise(q - vec2(0.0, 0.05))) / 0.1;
+          fine *= smoothstep(0.0, 0.03, depth);
+          float foam = max(shoreFoam, step(0.47, rings.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), foam);
+          diffuseColor.a = max(diffuseColor.a, 0.9 * foam);`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          /* glsl */ `#include <normal_fragment_begin>
+          normal = normalize(mat3(viewMatrix) * vec3(-slope.x, 1.0, -slope.y)) * faceDirection;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          /* glsl */ `// Seen from above: the sky reflected, in two bands towards the horizon, and the sun's glints.
+          if (faceDirection > 0.0) {
+            vec3 n = normalize(vec3(-fine.x, 1.0, -fine.y));
+            vec3 v = normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz);
+            float fresnel = pow(1.0 - max(dot(n, -v), 0.0), 5.0);
+            float band = 0.35 * smoothstep(0.1, 0.12, fresnel) + 0.35 * smoothstep(0.32, 0.35, fresnel);
+            outgoingLight = mix(outgoingLight, uSkyTint, band * (1.0 - foam));
+            diffuseColor.a = max(diffuseColor.a, band);
+            float glint = step(0.9965, dot(reflect(v, n), uRealSun)) * (1.0 - foam) * smoothstep(0.02, 0.05, depth);
+            outgoingLight = mix(outgoingLight, vec3(1.0), glint);
+            diffuseColor.a = max(diffuseColor.a, glint);
+          }
+          #include <opaque_fragment>`,
+        );
+    };
+    return material;
   }
 
   /**

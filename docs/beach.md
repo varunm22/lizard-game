@@ -88,13 +88,14 @@ rival, win a shove, claim a rock, see off a challenger, be chosen.
 
 ## Realistic look trial (`src/render/realLook.ts`)
 
-A switch (V, the button under Select, or `?look=real`) between the cel look, still the default, and a trial realistic one. Nothing is downloaded for it; it is all shader code:
+A switch (V, the button under Select, or `?look=water` / `?look=real`) stepping through the cel look, still the default; the cel look with the new sea (`water`); and a trial realistic one. The user (2026-12-22) liked the realistic sea, but found trunks and animals out of place in it, hence the cel-styled sea. Nothing is downloaded for it; it is all shader code:
 
 - A gradient sky dome with a sun, rendered once into a blurred environment map (PMREM) that lights and reflects in everything. Far things fade into the colour of the sky behind them (`hazeFog`), not one flat fog colour.
 - Every toon material gets a `MeshStandardMaterial` twin with the same colour, texture and shader patches, swapped in while the look is on. Each frame the twins copy colour, opacity and visibility from the originals, so game code never needs to know which look is showing. Meshes added later are picked up the next frame.
 - Twins darken and gloss where the wash wets them and get caustics under the water. The ground (`LookSwitch.ground`) also gets sand grain, and its albedo drops to 0.8 (the cel colours are pale for the bright band).
 - The sea (`Water.realMaterial`): glossy, with wind-wave and chop normals per pixel, absorption by depth, Fresnel opacity, and foam lace along the wash's leading edge. Swells and ripples are shared with the cel sea.
-- It draws straight to the canvas with neutral tone mapping, skipping the outline pass. The button shows the frame rate of the look that is showing.
+- The cel-styled sea (`Water.toonSeaMaterial`, look `water`): the same features in hard-edged bands under the cel renderer. Depth tints it in three flat steps, the sky's reflection comes in two Fresnel bands, sun glints are hard flecks and the foam lace is cut sharp. The toon light shades only the swells and ripples, so the fine waves don't speckle its bands. The ground (`LookSwitch.toonGround`) gets hard-edged caustics. Nothing else changes.
+- The realistic look draws straight to the canvas with neutral tone mapping, skipping the outline pass. The button shows the frame rate of the look that is showing.
 
 Test: `tests/look.spec.ts` (hooks `setLook`, `renderStats`).
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CelRenderer } from './cel';
 import { SUN_OFFSET } from './scene';
+import { toonGradient } from './toon';
 
 /**
  * A trial "realistic" look, switchable against the bold cel look (`cel.ts`), which stays the default.
@@ -16,7 +17,10 @@ import { SUN_OFFSET } from './scene';
  *   water gets moving caustics.
  * - The frame is drawn straight to the screen with tone mapping (Khronos neutral, which keeps colours' hue) instead of the outline pass.
  */
-export type Look = 'cel' | 'real';
+export type Look = 'cel' | 'water' | 'real';
+/** V steps through them in this order. 'water' is the cel look with the new sea and caustics drawn in its own hard-edged style. */
+const LOOKS: Look[] = ['cel', 'water', 'real'];
+const LOOK_NAMES: Record<Look, string> = { cel: 'cel', water: 'cel + new sea', real: 'realistic' };
 
 /** Horizon haze, which the fog fades into, and the sky overhead (linear RGB). */
 const HAZE = new THREE.Color(0.5, 0.68, 0.88);
@@ -108,7 +112,7 @@ export function hazeFog(shader: { fragmentShader: string }) {
 }
 
 /** A material converted for the real look: wet near the water, caustics under it. */
-function patchReal(material: THREE.Material, opts: { wet: boolean; caustics: boolean; grain?: boolean }) {
+function patchReal(material: THREE.Material, opts: { wet: boolean; caustics: boolean; grain?: boolean; toon?: boolean }) {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
@@ -157,13 +161,19 @@ function patchReal(material: THREE.Material, opts: { wet: boolean; caustics: boo
         float rlDepth = uRealWaterY - vRealWorld.y;
         if (rlDepth > 0.0) {
           float rlCaust = rlCaustic(vRealWorld.xz * 3.0, uRealTime * 0.6) + 0.6 * rlCaustic(vRealWorld.xz * 5.3 + 3.1, uRealTime * 0.45);
-          reflectedLight.directDiffuse += diffuseColor.rgb * min(rlCaust, 2.0) * 1.6 * smoothstep(0.0, 0.01, rlDepth) * exp(-rlDepth * 4.0);
+          float rlFade = smoothstep(0.0, 0.01, rlDepth) * exp(-rlDepth * 4.0);
+        ${
+          opts.toon
+            ? `// In the cel look: flat, hard-edged bands of light, like the toon shading's own.
+          reflectedLight.directDiffuse += diffuseColor.rgb * 0.4 * step(0.3, rlFade) * smoothstep(0.3, 0.34, rlCaust * rlFade);`
+            : 'reflectedLight.directDiffuse += diffuseColor.rgb * min(rlCaust, 2.0) * 1.6 * rlFade;'
+        }
         }`
           : '#include <lights_fragment_end>',
       );
-    hazeFog(shader);
+    if (!opts.toon) hazeFog(shader);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}-real${opts.wet ? 'w' : ''}${opts.caustics ? 'c' : ''}${opts.grain ? 'g' : ''}`;
+  material.customProgramCacheKey = () => `${key.call(material)}-real${opts.wet ? 'w' : ''}${opts.caustics ? 'c' : ''}${opts.grain ? 'g' : ''}${opts.toon ? 't' : ''}`;
 }
 
 /** The physically based twin of a toon (or other) material, with the same colour, texture and shader patches. */
@@ -235,7 +245,7 @@ export class LookSwitch {
   private env: THREE.Texture;
   private twins = new WeakMap<THREE.Material, THREE.Material>();
   private swapped = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-  private overrides = new Map<THREE.Mesh, THREE.Material>();
+  private overrides: Record<Look, Map<THREE.Mesh, THREE.Material>> = { cel: new Map(), water: new Map(), real: new Map() };
   private cel: { sun: number; sunColour: THREE.Color; sky: number };
   private button: HTMLButtonElement;
   /** Frames drawn and when counting started, for the frame rate shown on the button. */
@@ -271,19 +281,20 @@ export class LookSwitch {
     this.button.style.cssText =
       'position:fixed;right:16px;top:52px;padding:5px 12px;border:0;border-radius:9px;background:#fffc;cursor:pointer;' +
       'font:600 13px system-ui,sans-serif;color:#2f3a2a;box-shadow:0 1px 4px #0002';
-    this.button.addEventListener('click', () => this.set(this.look === 'cel' ? 'real' : 'cel'));
+    const next = () => this.set(LOOKS[(LOOKS.indexOf(this.look) + 1) % LOOKS.length]);
+    this.button.addEventListener('click', next);
     document.body.appendChild(this.button);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyV' && !e.repeat) this.set(this.look === 'cel' ? 'real' : 'cel');
+      if (e.code === 'KeyV' && !e.repeat) next();
     });
     const asked = new URLSearchParams(location.search).get('look');
-    this.set(asked === 'real' ? 'real' : 'cel');
+    this.set(LOOKS.includes(asked as Look) ? (asked as Look) : 'cel');
   }
 
-  /** Draw `mesh` with `material` in the real look. */
-  override(mesh: THREE.Mesh, material: THREE.Material) {
-    this.overrides.set(mesh, material);
-    if (this.look === 'real') this.swapIn();
+  /** Draw `mesh` with `material` in the given look. */
+  override(mesh: THREE.Mesh, material: THREE.Material, look: Look = 'real') {
+    this.overrides[look].set(mesh, material);
+    if (this.look === look) this.swapIn();
   }
 
   set(look: Look) {
@@ -301,29 +312,33 @@ export class LookSwitch {
     this.sun.color.copy(real ? SUN.colour : this.cel.sunColour);
     this.sky.intensity = real ? SKY_FILL : this.cel.sky;
     this.dome.visible = real;
-    if (real) this.swapIn();
-    else {
-      for (const [mesh, original] of this.swapped) mesh.material = original;
-      this.swapped.clear();
-    }
+    for (const [mesh, original] of this.swapped) mesh.material = original;
+    this.swapped.clear();
+    this.swapIn();
     this.onChange?.(look);
   }
 
-  /** Put every mesh's real-look material on, remembering its own; meshes added since are picked up each frame. */
+  /**
+   * Put every mesh's material for this look on, remembering its own; meshes added since are picked up
+   * each frame. The real look swaps every mesh; the others only those with an override.
+   */
   private swapIn() {
+    const overrides = this.overrides[this.look];
+    if (this.look !== 'real' && overrides.size === 0) return;
     this.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || mesh === this.dome) return;
+      if (this.look !== 'real' && !overrides.has(mesh)) return;
       const current = mesh.material;
       const original = this.swapped.get(mesh);
       // Game code may give a mesh a new material (a tint, a fade): take it as the new original.
       if (original !== undefined) {
         const expected = Array.isArray(original) ? original.map((m) => this.twins.get(m)) : this.twins.get(original);
-        const same = Array.isArray(expected) && Array.isArray(current) ? expected.every((m, i) => m === current[i]) : expected === current || this.overrides.get(mesh) === current;
+        const same = Array.isArray(expected) && Array.isArray(current) ? expected.every((m, i) => m === current[i]) : expected === current || overrides.get(mesh) === current;
         if (same) return;
       }
       this.swapped.set(mesh, current);
-      const override = this.overrides.get(mesh);
+      const override = overrides.get(mesh);
       if (override) {
         mesh.material = override;
         return;
@@ -359,7 +374,7 @@ export class LookSwitch {
 
   /** The button: the look showing and its frame rate here, so the two can be compared on this machine. */
   private label() {
-    const name = this.look === 'real' ? 'realistic' : 'cel';
+    const name = LOOK_NAMES[this.look];
     // (Not in tests, where frames are drawn one at a time on demand.)
     const fps = this.fps && !new URLSearchParams(location.search).has('test') ? ` · ${this.fps} fps` : '';
     this.button.textContent = `Look: ${name} (V)${fps}`;
@@ -376,14 +391,14 @@ export class LookSwitch {
       this.since = now;
       this.label();
     }
-    if (this.look === 'cel') {
+    this.swapIn();
+    realUniforms.uRealTime.value = time;
+    realUniforms.uRealCamWorld.value.copy(this.camera.matrixWorld);
+    if (this.look !== 'real') {
       this.celRenderer.render(this.scene, this.camera);
       return;
     }
-    this.swapIn();
     this.sync();
-    realUniforms.uRealTime.value = time;
-    realUniforms.uRealCamWorld.value.copy(this.camera.matrixWorld);
     const under = this.camera.position.y < realUniforms.uRealWaterY.value;
     realUniforms.uRealUnder.value = under ? 1 : 0;
     this.dome.visible = !under;
@@ -391,6 +406,13 @@ export class LookSwitch {
     this.renderer.info.reset();
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** The ground in the cel look with the new sea: hard-edged caustics under the water. */
+  static toonGround(): THREE.MeshToonMaterial {
+    const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+    patchReal(m, { wet: false, caustics: true, toon: true });
+    return m;
   }
 
   /** The real look's ground: wet sand at the waterline, sand grain, caustics under the water. */
