@@ -86,6 +86,18 @@ ashore (or on the reef if it never did), with the rivals and female reset. Goals
 ashore, dodge the bull, a pup's nudge, swim with a penguin, swim beside a cormorant, out-display a
 rival, win a shove, claim a rock, see off a challenger, be chosen.
 
+## Realistic look trial (`src/render/realLook.ts`)
+
+A switch (V, the button under Select, or `?look=real`) between the cel look, still the default, and a trial realistic one. Nothing is downloaded for it; it is all shader code:
+
+- A gradient sky dome with a sun, rendered once into a blurred environment map (PMREM) that lights and reflects in everything. Far things fade into the colour of the sky behind them (`hazeFog`), not one flat fog colour.
+- Every toon material gets a `MeshStandardMaterial` twin with the same colour, texture and shader patches, swapped in while the look is on. Each frame the twins copy colour, opacity and visibility from the originals, so game code never needs to know which look is showing. Meshes added later are picked up the next frame.
+- Twins darken and gloss where the wash wets them and get caustics under the water. The ground (`LookSwitch.ground`) also gets sand grain, and its albedo drops to 0.8 (the cel colours are pale for the bright band).
+- The sea (`Water.realMaterial`): glossy, with wind-wave and chop normals per pixel, absorption by depth, Fresnel opacity, and foam lace along the wash's leading edge. Swells and ripples are shared with the cel sea.
+- It draws straight to the canvas with neutral tone mapping, skipping the outline pass. The button shows the frame rate of the look that is showing.
+
+Test: `tests/look.spec.ts` (hooks `setLook`, `renderStats`).
+
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 
 `bootBeach` pauses the sea lions and the rivals unless asked (`{ sealions: true, rivals: true }`) and

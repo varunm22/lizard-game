@@ -43,6 +43,8 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
     ready: false,
     advance: () => {},
     frame: () => {},
+    setLook: () => 'cel',
+    renderStats: () => ({ calls: 0, triangles: 0 }),
     physicsSteps: 0,
     terrainHeight,
     groundAt: (x, z, from = 5) => {

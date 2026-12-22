@@ -3,6 +3,7 @@ import { toonGradient } from '../render/toon';
 import { OCEAN_X0, SEA_DEPTH, WATER_Y } from './shore';
 import { terrainHeight } from './terrain';
 import { LEVEL } from '../level';
+import { hazeFog, NOISE_GLSL, realUniforms } from '../render/realLook';
 
 const LAGOON = LEVEL === 'lagoon';
 const TUNNELS = LEVEL === 'tunnels';
@@ -211,6 +212,90 @@ export class Water {
     scene.add(this.mesh);
   }
 
+  /**
+   * The sea for the realistic look (`render/realLook.ts`): a physically based, glossy surface that
+   * reflects the sky and the sun, rippled by several trains of small wind waves and a drifting
+   * fine chop (all computed per pixel, no textures). It is clear over the sand and the shallows and
+   * absorbs to deep teal with depth, more opaque where seen at a glancing angle, with lacy foam
+   * where it runs up the shore. The swells and ripples are the same as the cel sea's.
+   */
+  realMaterial(): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.04,
+      metalness: 0,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms, realUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\nvarying vec2 vWaterXZ;\nvarying vec3 vRealWorld;`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);')
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvRealWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${NOISE_GLSL}\nvarying vec2 vWaterXZ;\nvarying vec3 vRealWorld;`)
+        .replace(
+          '#include <color_fragment>',
+          /* glsl */ `#include <color_fragment>
+          vec2 p = vWaterXZ;
+          float depth = seaDepth(p);
+          // Light is absorbed on its way down and back: barely tinted over a few millimetres of
+          // water, turquoise over the shallows, deep teal offshore.
+          float absorb = 1.0 - exp(-depth * 9.0);
+          diffuseColor.rgb = mix(vec3(0.08, 0.42, 0.42), vec3(0.005, 0.06, 0.1), smoothstep(0.0, 0.35, depth));
+          diffuseColor.a = mix(0.1, 0.95, absorb);
+          // Foam where the wash runs up the sand and drains back: a broken line along its leading
+          // edge, and thin lace trailing behind it, over a sheet of water too thin to tint.
+          float wash = 0.004 + 0.003 * sin(uTime * 0.9 + p.y * 2.3) + 0.0015 * sin(uTime * 2.1 - p.y * 5.0);
+          float lace = rlFbm(p * 45.0 + vec2(uTime * 0.25, -uTime * 0.15));
+          float edgeLine = smoothstep(0.0025, 0.0, abs(depth - wash - 0.001)) * smoothstep(0.35, 0.5, lace);
+          float trail = smoothstep(wash + 0.006, wash, depth) * smoothstep(0.0, 0.002, depth) * smoothstep(0.05, 0.0, abs(lace - 0.55)) * 0.7;
+          float shoreFoam = max(edgeLine, trail);
+          const float E = 0.0015;
+          vec2 dx = p + vec2(E, 0.0);
+          vec2 dz = p + vec2(0.0, E);
+          vec2 rings = rippleHeight(p);
+          float h = swellHeight(p) + rings.x;
+          vec2 slope = (vec2(swellHeight(dx) + rippleHeight(dx).x, swellHeight(dz) + rippleHeight(dz).x) - h) / E;
+          // Wind waves too small for the mesh: a few trains of short crests and a drifting chop.
+          float t = uTime;
+          slope += 0.05 * cos(dot(p, vec2(61.0, 23.0)) - t * 3.1) * vec2(61.0, 23.0) / 65.0;
+          slope += 0.04 * cos(dot(p, vec2(-37.0, 71.0)) - t * 3.7) * vec2(-37.0, 71.0) / 80.0;
+          slope += 0.03 * cos(dot(p, vec2(113.0, -54.0)) - t * 5.3) * vec2(113.0, -54.0) / 125.0;
+          slope += 0.025 * cos(dot(p, vec2(-150.0, -97.0)) - t * 6.1) * vec2(-150.0, -97.0) / 178.0;
+          vec2 q = p * 90.0 + vec2(t * 0.6, t * 0.35);
+          slope += 0.06 * vec2(rlNoise(q + vec2(0.05, 0.0)) - rlNoise(q - vec2(0.05, 0.0)), rlNoise(q + vec2(0.0, 0.05)) - rlNoise(q - vec2(0.0, 0.05))) / 0.1;
+          // Calmer right at the edge, where the water is too thin to carry waves.
+          slope *= smoothstep(0.0, 0.03, depth);
+          float foam = max(0.85 * shoreFoam, 0.6 * smoothstep(0.42, 0.52, rings.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), foam);
+          diffuseColor.a = max(diffuseColor.a, foam);`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          /* glsl */ `#include <normal_fragment_begin>
+          normal = normalize(mat3(viewMatrix) * vec3(-slope.x, 1.0, -slope.y)) * faceDirection;`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, foam);',
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          /* glsl */ `// Seen at a glancing angle the surface reflects almost everything, so it hides what is
+          // under it; and the sky and sun it reflects must not fade with the water's clearness.
+          float fresnel = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 5.0);
+          diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel * (1.0 - foam));
+          diffuseColor.a = max(diffuseColor.a, min(1.0, dot(reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.333))));
+          #include <opaque_fragment>`,
+        );
+      hazeFog(shader);
+    };
+    return material;
+  }
+
   /** Start a ripple at world (x, z), `delay` seconds from now; strength ~0.6 for a gentle touch up to 1.2 for a splash. */
   ripple(x: number, z: number, strength: number, delay = 0) {
     this.uniforms.uRipples.value[this.next].set(x, z, this.time + delay, strength);
@@ -228,6 +313,11 @@ export class Water {
       if (r.w > 0 && age >= 0 && age <= RIPPLE_LIFE.base + RIPPLE_LIFE.perStrength * r.w) out.push({ x: r.x, z: r.y, age, strength: r.w });
     }
     return out;
+  }
+
+  /** Seconds the sea has run. */
+  get now() {
+    return this.time;
   }
 
   update(dt: number) {
