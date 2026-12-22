@@ -241,7 +241,7 @@ export async function beach() {
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
       chase: ['', ''],
       routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
-      lostRock: ['Rock lost', 'He was up on it and you were not.'],
+      lostRock: ['', ''],
       chosen: ['', ''],
       female: ['', ''],
     };
