@@ -78,7 +78,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   over a few frames. The males' physics bodies are only lizard-sized, so they and the lizard pass
   through each other's (`RIVAL_GROUP`): only the drawn bodies meet (user report 2026-12-21: the two
   physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
-  walking forward into him (× `vigour(warmth)`), and braces standing (`LIZARD_BRACE`). A lunge
+  walking forward into him (× `vigour(warmth)` × `stamina(fullness)`), and braces standing (`LIZARD_BRACE`). A lunge
   (Shift, `LUNGE_WINDOW`) that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
   braced male head on, half again more off balance), with a bounce off a braced heavier one; one
   that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
@@ -90,8 +90,12 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   old 0.5) and any lunge coming is broken off. Each male's `TEMPERS` (west to east, easiest first):
   the young male rushes (`RUSH_TIME`, a clumsy shove) then falls back to his rock; the seasoned one
   braces on his top, shoulders a lizard up there with him, rears up (the tell, `GATHER_TIME`, a big
-  slow pose) and lunges straight ahead (`LUNGE_TIME`), off balance after (`OFF_TIME`), sometimes off
-  his own top, and climbs straight back; the old male (mass 3) is a
+  slow pose) and lunges straight ahead (`LUNGE_TIME`, stopping at his top's rim), off balance after
+  (`OFF_TIME`), with a quicker follow-up lunge (`followUp`, 0.6 of the gather) when the lizard is
+  still in reach, and short waits between goes (`WAITS`). With the lizard up on his top he scrambles
+  straight back up at it at a run, turning on the spot first when it's beside him (walking while
+  turning, he only circled it), and lunges again after 0.3 s from 1.4 × `LUNGE_FROM` (user ask
+  2026-12-22: he felt as easy as the young male); the old male (mass 3) is a
   wall head on, turns slowly, and fights only a lizard on him or up on his rock (`CHASER_ENGAGE`):
   hanging about below it, after one display he comes off his rock and chases it at a lumbering run
   (`chase`, `CHASE_STRIDE` 0.85 of the lizard's: luring him is easy) until it's `CHASE_LOSE` ahead,
@@ -114,7 +118,8 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   long while the lizard's off it, takes it back. Only the old male's rock (`OLD_ROCK`, the middle,
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
-  and lunge are weak (`vigour`, down to 0.4).
+  and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
+  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; the hint says "Hungry, so weak in a fight").
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its

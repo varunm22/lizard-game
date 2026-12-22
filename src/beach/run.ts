@@ -8,13 +8,13 @@ import { terrainHeight } from '../world/terrain';
 import type { Birds } from './birds';
 import { beachLava, DISPLAY_ROCKS, shoreZ, START } from './layout';
 import type { ObjectiveView } from '../objective';
-import { OLD_ROCK, WARM_ENOUGH, type Rivals } from './rivals';
+import { FED_ENOUGH, OLD_ROCK, WARM_ENOUGH, type Rivals } from './rivals';
 import type { BeachPrey, SeaLions } from './sealions';
 
 export type RunState = 'ready' | 'running' | 'caught' | 'home';
 
 /** Below this fullness the hint sends it to eat before taking on the old male. */
-const HUNGRY = 0.5;
+const HUNGRY = FED_ENOUGH;
 
 /** Down this long (s) before the lizard is put back. */
 export const CAUGHT_TIME = 2.5;
@@ -106,7 +106,7 @@ export class BeachRun {
     if (r.claiming) return { text, done: false, hint: 'Stay up there.' };
     if (old.state === 'chase') return { text, done: false, hint: "Lead him onto the bull's sand." };
     if (cold) return { text, done: false, hint: 'Too cold to fight. Bask on black lava.' };
-    if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: 'Hungry. Eat algae (F) first.' };
+    if (this.vitals.fullness < HUNGRY) return { text, done: false, hint: 'Hungry, so weak in a fight. Eat algae (F).' };
     if (r.shoveWins === 0) return { text, done: false, hint: 'Try the young male first, to the west. Get on top of his rock.' };
     return { text, done: false, hint: "Too big to shove. Draw him off his rock, to the bull." };
   }

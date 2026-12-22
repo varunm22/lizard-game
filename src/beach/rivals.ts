@@ -85,7 +85,7 @@ export const RIVALS = [
   { scale: 1.3, temper: TEMPERS.seasoned, tint: [0.96, 0.92, 0.9], name: 'seasoned' },
 ] as const;
 /** A rival's fighting state, fresh. */
-const FRESH = { phase: 'wait', phaseT: 0, lunges: 0, landed: false, landedT: 0, knockX: 0, knockZ: 0, moveX: 0, moveZ: 0, tumble: 0, hesitate: 0, wasOn: true, sinceHit: Infinity } as const satisfies Partial<Rival>;
+const FRESH = { phase: 'wait', phaseT: 0, lunges: 0, followUp: false, landed: false, landedT: 0, knockX: 0, knockZ: 0, moveX: 0, moveZ: 0, tumble: 0, hesitate: 0, wasOn: true, sinceHit: Infinity } as const satisfies Partial<Rival>;
 /** He fights a lizard this near (m, centre to centre) or up on his rock. */
 const ENGAGE = 0.45;
 const CHASER_ENGAGE = 0.3;
@@ -95,10 +95,10 @@ const REST_TIME = 1.0;
 /** The seasoned male's tell, his lunge, and how long he's off balance after (s); between lunges he waits one of these in turn (s). */
 const GATHER_TIME = 0.8;
 const LUNGE_TIME = 0.25;
-const OFF_TIME = 0.9;
-const WAITS = [1.6, 2.4, 2.0];
+const OFF_TIME = 0.6;
+const WAITS = [0.9, 1.4, 0.7, 1.1];
 /** A lunge starts only with the lizard within this (m, skin to skin) ahead. */
-const LUNGE_FROM = 0.08;
+const LUNGE_FROM = 0.09;
 /** The lizard braced, standing its ground (its brace against a push). */
 const LIZARD_BRACE = 0.3;
 /** A gape (F) works on a male this near (m, skin to skin) that the lizard faces, then not again for this long (s). */
@@ -155,6 +155,13 @@ export const WARM_ENOUGH = 0.5;
 const COLD_VIGOUR = 0.4;
 export function vigour(w: number): number {
   return COLD_VIGOUR + (1 - COLD_VIGOUR) * clamp((w - 0.15) / (WARM_ENOUGH - 0.15), 0, 1);
+}
+/** Fed: from this fullness the lizard fights at full strength; hungrier, weaker. */
+export const FED_ENOUGH = 0.5;
+/** How much of its push (and lunge) the lizard has at fullness `f`: all of it from `FED_ENOUGH`, down to `HUNGRY_VIGOUR` at 0.1. */
+const HUNGRY_VIGOUR = 0.55;
+export function stamina(f: number): number {
+  return HUNGRY_VIGOUR + (1 - HUNGRY_VIGOUR) * clamp((f - 0.1) / (FED_ENOUGH - 0.1), 0, 1);
 }
 
 
@@ -254,6 +261,8 @@ export interface Rival {
   phase: 'wait' | 'rush' | 'rest' | 'gather' | 'lunge' | 'off';
   phaseT: number;
   lunges: number;
+  /** This gather is a quick follow-up straight after a lunge. */
+  followUp: boolean;
   /** His lunge or rush has landed already, and since a chase's shove landed (s). */
   landed: boolean;
   landedT: number;
@@ -298,6 +307,8 @@ export interface Suitor {
   lunging(): boolean;
   /** Its warmth, 0 to 1: cold, its displays don't count and its push is weak. */
   warmth(): number;
+  /** How full it is, 0 to 1: hungry, its push and lunge are weak too. */
+  fullness(): number;
 }
 
 /**
@@ -763,10 +774,19 @@ export class Rivals {
     const takenUp = this.onRock(r.rock, pf);
     const holdRock = () => {
       if (takenUp && toRock > rock.r * 0.5) {
-        npc.steer(pf.x, pf.z, r.chaser ? 1 : 0.6);
-        if (r.chaser && gap > 0.03) {
+        // The old male races back; the seasoned one scrambles straight back up at it too.
+        const keen = r.chaser || t.tactic === 'lunge';
+        // Right beside it but facing away, he turns on the spot first: walking while he turned, he'd
+        // only circle it.
+        const at = Math.atan2(pf.x - npc.feet.x, pf.z - npc.feet.z);
+        if (keen && gap < 0.12 && Math.abs(wrapAngle(at - npc.body.yaw)) > 0.9) {
+          npc.face(at, dt, t.turn * 1.5);
+          return;
+        }
+        npc.steer(pf.x, pf.z, keen ? 1 : 0.6);
+        if (keen && gap > 0.03) {
           npc.input.run = true;
-          npc.body.speedScale = RACE_STRIDE;
+          if (r.chaser) npc.body.speedScale = RACE_STRIDE;
         }
       } else if (toRock > rock.r * 0.5) npc.steer(rock.x, rock.z, t.tactic === 'lunge' ? 0.6 : 0.4);
       else npc.face(atLizard, dt, t.turn);
@@ -800,22 +820,36 @@ export class Rivals {
       if (r.phase === 'gather') {
         npc.face(atLizard, dt, t.turn * 0.5);
         npc.pose = 'gather';
-        if (r.phaseT > GATHER_TIME) next('lunge');
+        // A follow-up straight after a lunge comes quicker (a shorter tell).
+        if (r.phaseT > (r.followUp ? GATHER_TIME * 0.6 : GATHER_TIME)) next('lunge');
       } else if (r.phase === 'lunge') {
+        // Straight ahead, but he plants his feet at his top's rim rather than throw himself off it.
+        const top = DISPLAY_TOPS[r.rock];
+        const atRim = top ? !within(top, npc.feet.x + Math.sin(npc.body.yaw) * 0.02, npc.feet.z + Math.cos(npc.body.yaw) * 0.02, 0) : toRock > rock.r * 0.5;
         npc.input.move.x = 0;
-        npc.input.move.y = 1;
+        npc.input.move.y = r.wasOn && atRim ? 0 : 1;
         npc.input.run = true;
         npc.pose = 'lunge';
         if (r.phaseT > LUNGE_TIME) next('off');
       } else if (r.phase === 'off') {
         npc.input.move.x = npc.input.move.y = 0;
         npc.pose = 'off';
-        if (r.phaseT > OFF_TIME) next('wait');
+        if (r.phaseT > OFF_TIME) {
+          // Still right there, and his first go: he comes again at once.
+          const again = !r.followUp && gap < LUNGE_FROM && this.facing(npc.feet, pf.x, pf.z, 0.7, npc.body.yaw);
+          next(again ? 'gather' : 'wait');
+          r.followUp = again;
+          if (again) r.lunges++;
+        }
       } else {
         if (r.phase !== 'wait') next('wait');
+        r.followUp = false;
         npc.pose = 'brace';
         holdRock();
-        if (r.phaseT > WAITS[r.lunges % WAITS.length] && gap < LUNGE_FROM && this.facing(npc.feet, pf.x, pf.z, 0.5, npc.body.yaw)) {
+        // A lizard up on his top gets no breather: he comes at it again almost at once, from a little farther.
+        const wait = takenUp && !r.wasOn ? 0.3 : WAITS[r.lunges % WAITS.length];
+        const from = takenUp && !r.wasOn ? LUNGE_FROM * 1.4 : LUNGE_FROM;
+        if (r.phaseT > wait && gap < from && this.facing(npc.feet, pf.x, pf.z, 0.5, npc.body.yaw)) {
           r.lunges++;
           next('gather');
         }
@@ -842,7 +876,7 @@ export class Rivals {
     // A wall shoulders on; any of them off his rock's top shoulders his way back up; the seasoned
     // male shoulders a lizard up on his rock too.
     if (t.tactic === 'wall' || !r.wasOn) return { push: t.push, brace: t.brace };
-    if (t.tactic === 'lunge' && this.onRock(r.rock, this.suitor.player.position)) return { push: t.push * 0.8, brace: t.brace };
+    if (t.tactic === 'lunge' && this.onRock(r.rock, this.suitor.player.position)) return { push: t.push, brace: t.brace };
     return { push: 0, brace: t.brace };
   }
 
@@ -878,7 +912,8 @@ export class Rivals {
     const lunging = this.lungeLeft > 0;
     let lungeLanded = false;
     let nearest = Infinity;
-    const warmth = vigour(p.warmth());
+    // Cold or hungry, it pushes and lunges weaker.
+    const warmth = vigour(p.warmth()) * stamina(p.fullness());
     const pf = pl.feetAt(1, this.pf);
     for (const r of this.rivals) {
       const npc = r.npc;

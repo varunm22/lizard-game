@@ -168,6 +168,7 @@ export async function beach() {
     pushing: () => !!rawInput && rawInput.move.y > 0,
     lunging: () => lunged,
     warmth: () => vitals.warmth,
+    fullness: () => vitals.fullness,
   });
   const run: BeachRun = new BeachRun(player, wounds, vitals, sealions, rivals, birds);
   sealions.prey = run.prey;
