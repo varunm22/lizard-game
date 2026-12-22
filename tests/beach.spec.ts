@@ -717,3 +717,30 @@ test('climbing out of a tide pool and up the steep shore, the drawn lizard stays
   }
   expect(errors).toEqual([]);
 });
+
+test('by a rival the F prompt says "to lunge", hides during the lunge, and is gone away from him', async ({ page }) => {
+  const errors = await bootBeach(page, { rivals: true });
+  const r = await page.evaluate(() => {
+    const g = window.__beach!;
+    const el = document.querySelector('.eat-prompt') as HTMLElement;
+    const prompt = () => (el.dataset.shown ? el.textContent : null);
+    const still = (n: number, bite = false) => {
+      g.setInput({ move: { x: 0, y: 0 }, bite } as never, n);
+      g.advance(n);
+    };
+    g.setInput({ move: { x: 0, y: 1 } }, 6);
+    g.advance(6);
+    const m = g.rivals().males[0];
+    g.teleport(m.x, m.z - 1.5, 0);
+    still(2);
+    const away = prompt();
+    g.teleport(m.x, m.z - 0.35, 0);
+    still(2);
+    const near = prompt();
+    still(1, true);
+    still(5);
+    return { away, near, lunge: g.rivals().lunge, during: prompt() };
+  });
+  expect(r).toEqual({ away: null, near: 'Fto lunge', lunge: 'gather', during: null });
+  expect(errors).toEqual([]);
+});

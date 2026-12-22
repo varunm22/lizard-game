@@ -193,7 +193,6 @@ export async function beach() {
   const beachHud = createBeachHud();
   const vitalsPanel = createVitalsPanel();
   const eatPrompt = createEatPrompt();
-  let canEat = false;
   wounds.onStrike = createHitFlash();
   stageSelect();
   // The objective over the goals: the one thing that finishes the stage.
@@ -356,8 +355,10 @@ export async function beach() {
     algae.update(frameDt);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
-    canEat = !wounds.down && !rivals.lungeFirst && !!feeding.inReach();
-    eatPrompt(canEat, 'to eat');
+    // What F would do now: lunge at a rival up for a fight (not while one is under way, or it's bowled over), or eat.
+    const lunges = rivals.lungeFirst;
+    const ready = !wounds.down && (lunges ? !rivals.lunge && rivals.tumble <= 0 : !!feeding.inReach());
+    eatPrompt(ready, lunges ? 'to lunge' : 'to eat');
     markers.update(frameDt, camera.position);
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);

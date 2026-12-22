@@ -80,7 +80,8 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
   walking forward into him (× `vigour(warmth)` × `stamina(fullness)`), and braces standing (`LIZARD_BRACE`). A lunge
   (F, `rearUp`, the males' own move, user ask 2026-12-22; Shift only runs) works with any male within `REAR_NEAR`,
-  whatever he's doing (`lungeTarget`; algae in reach goes before a beaten one), or else F is a bite. Pressed
+  whatever he's doing (`lungeTarget`; algae in reach goes before a beaten one), or else F is a bite. The prompt that
+  says "F to eat" by algae says "F to lunge" while one up for a fight is that near (`lungeFirst`; user ask 2026-12-22). Pressed
   while reeling it still counts for `REAR_BUFFER`. It turns itself up to `REAR_AIM` (10 degrees, user ask) onto the nearest. It rears up (`REAR_TIME`, only
   turning, off balance), then springs forward (`REAR_SPRING` clears a rock's steep foot, `REAR_SPEED`,
   for `REAR_LUNGE_FAR` or at most

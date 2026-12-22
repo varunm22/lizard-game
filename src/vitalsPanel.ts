@@ -69,7 +69,7 @@ export function createHitFlash(): () => void {
   };
 }
 
-/** The "[F] to eat" prompt over the lizard, shown while algae is within a bite; returns its show/hide (and what F does, if not eat). */
+/** The "[F] to eat" prompt over the lizard, shown while algae is within a bite (on the beach also "to lunge", by a rival); returns its show/hide (and what F does, if not eat). */
 export function createEatPrompt(): (show: boolean, what?: string) => void {
   // Over the lizard, just above the middle of the view (it's drawn a little below the middle).
   const eat = document.createElement('div');
