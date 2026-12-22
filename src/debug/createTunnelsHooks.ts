@@ -10,6 +10,7 @@ import type { TunnelsRun } from '../tunnels/run';
 import type { Owls } from '../tunnels/owl';
 import type { Sharks } from '../tunnels/sharks';
 import type { RockSection } from '../tunnels/section';
+import type { TunnelsLitter } from '../tunnels/litter';
 import type { Vitals } from '../player/vitals';
 import { FINISH, floorOpen, FLOORS, HOLES, ISLET, lightAt, POOLS, RAMPS, ROOSTS, SKYLIGHTS, START, STEPS, TOP } from '../tunnels/layout';
 
@@ -24,6 +25,7 @@ interface TunnelsHookContext {
   owls: Owls;
   sharks: Sharks;
   section: RockSection;
+  litter: TunnelsLitter;
   vitals: Vitals;
   setInput: TunnelsTestHooks['setInput'];
   viewFrom: TunnelsTestHooks['viewFrom'];
@@ -31,7 +33,7 @@ interface TunnelsHookContext {
 
 /** The lava tunnels' test hooks (`window.__tunnels`); the tunnels' main owns input and view overrides. */
 export function createTunnelsHooks(ctx: TunnelsHookContext): TunnelsTestHooks {
-  const { world, player, states, camera, followCam, fade, run, owls, sharks, section, vitals, setInput, viewFrom } = ctx;
+  const { world, player, states, camera, followCam, fade, run, owls, sharks, section, litter, vitals, setInput, viewFrom } = ctx;
   const down = (x: number, z: number, from: number) => {
     const hit = world.castRay(new RAPIER.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 10, true, undefined, IGNORE_STEMS_AND_IGUANAS, undefined, player.body);
     return hit ? from - hit.timeOfImpact : null;
@@ -123,6 +125,12 @@ export function createTunnelsHooks(ctx: TunnelsHookContext): TunnelsTestHooks {
     owls: () =>
       owls.list.map((o) => ({ name: o.roost.name, state: o.state, x: o.at.x, y: o.at.y, z: o.at.z, under: { ...o.under } })),
     sharks: () => sharks.list.map((s) => ({ state: s.state, x: s.at.x, y: s.at.y, z: s.at.z })),
+    litter: () => ({
+      counts: { ...litter.counts },
+      solids: litter.solids.map(({ x, z, r, floor }) => ({ x, z, r, floor })),
+      green: litter.green.map((g) => ({ ...g })),
+      triangles: litter.triangles(),
+    }),
     vitals: () => ({
       health: vitals.health,
       warmth: vitals.warmth,

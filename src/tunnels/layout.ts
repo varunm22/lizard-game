@@ -92,6 +92,10 @@ export interface Roost {
 export const ROOSTS = LAYOUT.roosts as Roost[];
 /** The outer islet across the water from the cove (the next stage, not built yet): its middle and radius (m). */
 export const ISLET = LAYOUT.islet as { x: number; z: number; r: number };
+/** Lanes kept clear of fallen blocks (and of anything solid on the floors): the routes the tests walk, by floor. */
+export const KEEP_CLEAR = LAYOUT.keepClear as { floor: number; a: XZ; b: XZ; r: number }[];
+/** The litter grid (`tunnels-floor.bin`): per floor, cells over the floor from this origin (x, z), this size. */
+export const FLOOR_GRID = LAYOUT.floorGrid as { origin: [number, number]; cell: number; size: [number, number] };
 
 /** Distance (m) from (x, z) to the segment a-b. */
 export function segmentDistance(x: number, z: number, a: XZ, b: XZ): number {
@@ -261,7 +265,7 @@ const OXIDE = new THREE.Color(0x7a4c38);
 const GLAZE = new THREE.Color(0x2f2b2a);
 const MOSS = new THREE.Color(0x6f8f3e);
 const GRIT = new THREE.Color(0x8a7b66);
-const SUNLIT = new THREE.Color(0xfff0cc);
+export const SUNLIT = new THREE.Color(0xfff0cc);
 const tmp = new THREE.Color();
 const lit = { sun: 0, glow: 0 };
 
@@ -269,7 +273,7 @@ const lit = { sun: 0, glow: 0 };
  * Toon bands for the baked glow: dark deep in the tubes, a few clear steps up toward the light.
  * Never black, so the way is always readable.
  */
-function band(g: number): number {
+export function band(g: number): number {
   const steps = 4;
   const x = Math.pow(g, 0.55) * steps;
   const f = Math.floor(x);

@@ -35,6 +35,7 @@ ASSETS = os.path.join(HERE, '..', 'src', 'assets')
 OUT_GLB = os.path.join(ASSETS, 'tunnels.glb')
 OUT_LIGHT = os.path.join(ASSETS, 'tunnels-light.bin')
 OUT_JSON = os.path.join(ASSETS, 'tunnels.json')
+OUT_FLOOR = os.path.join(ASSETS, 'tunnels-floor.bin')
 
 # Floors (m): the lower floor is the heightfield, the upper one rock; the lava field on top.
 FLOOR = [0.0, 0.42]
@@ -728,6 +729,7 @@ def layout(light_meta):
         'pools': POOLS,
         'islet': ISLET,
         'roosts': ROOSTS,
+        'keepClear': [{'floor': f, 'a': xz(a), 'b': xz(b), 'r': r} for f, a, b, r in KEEP_CLEAR],
         'light': light_meta,
     }
 
@@ -748,6 +750,26 @@ def floor_air(G):
     return {'origin': [X0, X0], 'cell': CELL, 'size': list(air.shape), 'bits': base64.b64encode(bits.tobytes()).decode()}
 
 
+def floor_grid(G):
+    """What the game needs to lay the floors' litter (`src/tunnels/litter.ts`), per cell of the
+    marching grid on each floor, 3 cm over the floor: two bytes, `wall` (distance to the nearest rock,
+    mm, 0 in the rock, up to 255) and `roof` (the air's height over the floor, in 4 mm steps, 255 open
+    to the sky). Floor by floor, rows along z, x fastest."""
+    out = np.zeros((2, nx, nx, 2), np.uint8)
+    for fl in (0, 1):
+        j = int(round((FLOOR[fl] + 0.03 - Y0) / CELL))
+        g = G[:, j, :]
+        out[fl, :, :, 0] = np.clip(np.round(-g * 1000), 0, 255).astype(np.uint8)
+        # The roof: the first rock over the floor in each column.
+        rock = G[:, j:, :] >= 0
+        first = np.where(rock.any(axis=1), rock.argmax(axis=1), -1)
+        roof = np.where(first < 0, 255, np.clip(np.round((first * CELL + 0.03) / 0.004), 0, 254))
+        out[fl, :, :, 1] = np.where(g < 0, roof, 0).astype(np.uint8)
+    out.transpose(0, 2, 1, 3).tofile(OUT_FLOOR)
+    print('wrote', os.path.abspath(OUT_FLOOR), out.nbytes, 'bytes')
+    return {'origin': [X0, X0], 'cell': CELL, 'size': [nx, nx]}
+
+
 def main():
     global BLOCKS
     BLOCKS = make_blocks()
@@ -758,8 +780,9 @@ def main():
     light, meta = bake_light(G)
     light.tofile(OUT_LIGHT)
     print('wrote', os.path.abspath(OUT_LIGHT), light.nbytes, 'bytes', meta)
+    floor_meta = floor_grid(G)
     with open(OUT_JSON, 'w') as f:
-        json.dump({**layout(meta), 'floorAir': floor_air(G)}, f, indent=1)
+        json.dump({**layout(meta), 'floorGrid': floor_meta, 'floorAir': floor_air(G)}, f, indent=1)
     verts, faces = mesh(G)
     export(verts, faces, 160_000, G)
 
