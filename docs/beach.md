@@ -86,6 +86,19 @@ ashore (or on the reef if it never did), with the rivals and female reset. Goals
 ashore, dodge the bull, a pup's nudge, swim with a penguin, swim beside a cormorant, out-display a
 rival, win a shove, claim a rock, see off a challenger, be chosen.
 
+## The sea (`Water.toonSeaMaterial`, `src/world/seaLight.ts`)
+
+The beach's sea is its own, in the cel look's style (the user's pick, 2026-12-22). A physically based trial made the sea look better, but it left the cel-shaded trees and animals looking out of place. All of it is shader code, with no textures:
+
+- Depth tints the sea in three flat steps (the thin sheet over the sand, the shallows, the deep).
+- The sky's reflection comes in two Fresnel bands towards the horizon.
+- Sun glints are hard white flecks off small wind waves (per-pixel normals).
+- The foam lace along the wash's leading edge, and a thin trail behind it, are cut out sharp.
+- The toon light shades only the swells and ripples, so the fine waves don't speckle its bands.
+- The ground (`causticGround`, on the beach only) gets hard-edged caustics under the water, timed by `seaUniforms.uSeaTime` (set in `Water.update`). The outline pass skips them, like everything seen through the surface.
+
+Test: `tests/sea.spec.ts` (draws a frame and checks for shader errors).
+
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 
 `bootBeach` pauses the sea lions and the rivals unless asked (`{ sealions: true, rivals: true }`) and
