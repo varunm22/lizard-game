@@ -55,6 +55,11 @@ const CLIMB_ONTO_DOME = 0.06;
 const CLIMB_LIFT = 0.016;
 /** A top this close to the ground's height (m) is the ground. */
 const BANK_MATCH = 0.002;
+/** Climbing a bank in one go (`bankReach`): how far ahead it looks for a place the body fits (m), and in what steps. */
+const BANK_SCAN = 0.24;
+const BANK_STEP = 0.01;
+/** Half the length of ground (m) that has to lie clear under the level body there: the capsule's own. */
+const BANK_ROOM = 0.06;
 /** Climb time: a base plus this much per metre of height. */
 const CLIMB_BASE_TIME = 0.2;
 const CLIMB_TIME_PER_M = 6;
@@ -148,6 +153,12 @@ export class PlayerController {
   moveGroups: number | undefined = undefined;
   /** What it can climb onto (Rapier's packed membership and filter): anything but plant stems by default. */
   climbGroups = IGNORE_STEMS;
+  /**
+   * How high (m) it climbs steep bare ground in one go, up to a place its whole body fits; 0 leaves
+   * banks to the CLIMB_MAX climbs, which can leave it clinging partway up one taller than that. Only
+   * the beach sets it: the other stages' cracks and channels are barriers because their banks aren't climbable.
+   */
+  bankReach = 0;
   /** Colliders the last step's move on land ran into from the side. */
   readonly blockers: RAPIER.Collider[] = [];
   /** Speed multiplier from what the lizard is pushing through (vegetation) and how cold it is; 1 in the open and warm. */
@@ -540,6 +551,7 @@ export class PlayerController {
 
   /** Start a climb onto what's ahead if it's the right height, no lower than `minTop`, and there's room on top. */
   private startClimb(fx: number, fz: number, perched: boolean, minTop = -Infinity): boolean {
+    if (!perched && this.startBank(fx, fz, minTop)) return true;
     const feetY = this.position.y - centreAboveFeet();
     const from = feetY + CLIMB_MAX + 0.005;
     const lowest = perched ? feetY - PERCH_DROP : feetY + CLIMB_MIN;
@@ -596,6 +608,35 @@ export class PlayerController {
     this.vy = 0;
     this.jumping = false;
     return true;
+  }
+
+  /** Start a climb up the bare bank ahead to the first place the level body fits, within `bankReach` and no lower than `minTop`. */
+  private startBank(fx: number, fz: number, minTop: number): boolean {
+    if (this.bankReach <= 0) return false;
+    const p = this.position;
+    const feetY = p.y - centreAboveFeet();
+    const groundAt = (s: number) => groundHeight(p.x + fx * s, p.z + fz * s);
+    for (let s = BANK_STEP; s <= BANK_SCAN + 1e-6; s += BANK_STEP) {
+      const top = groundAt(s);
+      if (top === null || top > feetY + this.bankReach) return false;
+      // Bare all the way: nothing standing on the ground there, within the body's height.
+      const x = p.x + fx * s;
+      const z = p.z + fz * s;
+      const over = Math.max(top, feetY) + 2 * centreAboveFeet();
+      if (over - top > BANK_MATCH && this.blocked(x, over, z, x, top + BANK_MATCH, z)) return false;
+      if (top < minTop || top < feetY + CLIMB_MIN) continue;
+      let highest = top;
+      for (let r = -BANK_ROOM; r <= BANK_ROOM + 1e-6; r += BANK_STEP) highest = Math.max(highest, groundAt(s + r) ?? Infinity);
+      const lift = Math.max(0.001, highest - top - M.skin);
+      if (lift > CLIMB_LIFT) continue;
+      const to = new THREE.Vector3(x, top + centreAboveFeet() + lift, z);
+      if (this.world.intersectionWithShape(to, this.bodyRotation(this.yaw), this.collider.shape, undefined, undefined, undefined, this.body)) continue;
+      this.climb = { from: p.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * (top - feetY), top, bank: true };
+      this.vy = 0;
+      this.jumping = false;
+      return true;
+    }
+    return false;
   }
 
   /** Whether anything lies on the straight line from one point to another (other than the lizard). */
