@@ -386,6 +386,8 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
     let stage = 'wait';
     let f = 0;
     let raced = 0;
+    // Back up on his top after racing home; from there he may well be off after the lizard again.
+    let home = false;
     for (; f < 25 * 60 && !g.rivals().won[1]; f++) {
       const p = g.player();
       const m = g.rivals().males[1];
@@ -398,6 +400,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       } else if (stage === 'back') {
         input = { move: { x: steer(rock.x, rock.z), y: 1 }, run: Math.hypot(rock.x - p.x, rock.z - p.z) > 0.15 };
         if (m.state === 'return') raced++;
+        if (raced > 0 && m.onTop) home = true;
         if (g.rivals().claiming) stage = 'hold';
       } else if (stage === 'hold') {
         input = { move: { x: steer(m.x, m.z), y: near < 0.2 ? 1 : 0 }, run: false };
@@ -406,7 +409,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.setInput(input as never, 1);
       g.advance(1);
     }
-    return { ran, phases, bowledHim, knock, bowled, away, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
+    return { ran, phases, bowledHim, knock, bowled, away, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, home }, run: g.run() };
   });
   expect(r.ran).toBeNull();
   expect(r.phases.slice(0, 3)).toEqual(['gather', 'lunge', 'off']);
@@ -416,7 +419,7 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
   expect(r.away).toBeGreaterThan(0.1);
   expect(r.headOn.won).toBe(false);
   expect(r.upFirst).toBe(false);
-  expect(r.lured).toEqual({ won: false, raced: true, onTop: true });
+  expect(r.lured).toEqual({ won: false, raced: true, home: true });
   expect(errors).toEqual([]);
 });
 
