@@ -8,7 +8,7 @@ import type { LizardModel } from '../player/lizardModel';
 import { LizardVisual } from '../player/visual';
 import { CACTUS_GROUP, IGNORE_BODIES, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, RIVAL_GROUP, terrainHeight } from '../world/terrain';
 import { DISPLAY_ROCKS, DISPLAY_TOPS, FEMALE_SPOTS, SULK_SPOTS } from './layout';
-import { butt, KNOCK_EASE, LUNGE_REACH, LUNGE_WINDOW, meet, MISS_TIME, shove, type Side, TEMPERS, type Temper, TOUCH, TUMBLE, TUMBLE_TIME, uphill } from './scuffle';
+import { butt, KNOCK_EASE, LUNGE_REACH, meet, MISS_TIME, shove, type Side, TEMPERS, type Temper, TOUCH, TUMBLE, TUMBLE_TIME, uphill } from './scuffle';
 
 /** Bitten by the bull, a male skids this fast (m/s) for this long (s) before he runs. */
 const THROWN_SPEED = 0.35;
@@ -99,6 +99,27 @@ const OFF_TIME = 0.6;
 const WAITS = [0.9, 1.4, 0.7, 1.1];
 /** A lunge starts only with the lizard within this (m, skin to skin) ahead. */
 const LUNGE_FROM = 0.09;
+/**
+ * The lizard's own lunge (F, the males' move: the user's ask 2026-12-22): it rears up this long (s),
+ * off balance and only able to turn, then throws itself forward for up to `REAR_LUNGE_TIME`, hitting
+ * `REAR_POWER` as hard as a male its weight would. Then a moment before it can rear again.
+ */
+const REAR_TIME = 0.3;
+const REAR_LUNGE_TIME = 0.3;
+/** How much faster than its run it goes in the lunge. */
+export const REAR_STRIDE = 1.7;
+const REAR_POWER = 1.7;
+/** However well it lands, it knocks a male its own weight back no faster than this (m/s), a heavier one less: a tumble, not a flight. */
+const REAR_KNOCK_MAX = 0.9;
+/** The speed it throws itself forward at (m/s; its run is 0.6). */
+const REAR_SPEED = 0.7;
+/** It springs off its hind feet for the first of the lunge (s). */
+const REAR_SPRING = 0.03;
+/** Thrown up at him from below, it still lands with at least this much of its strength (a push gets only half). */
+const REAR_SLOPE = 0.85;
+const REAR_REST = 0.35;
+/** F is a lunge with a male fighting or chasing it this near (m, middle to middle); otherwise a bite. */
+const REAR_NEAR = 0.45;
 /** The lizard braced, standing its ground (its brace against a push). */
 const LIZARD_BRACE = 0.3;
 /** A lunge that misses counts as a miss only with a male this near (m, skin to skin). */
@@ -298,9 +319,8 @@ export interface Suitor {
   free(): boolean;
   /** Any movement asked for this step (turning or walking): standing its ground is none. */
   moving(): boolean;
-  /** Walking forward this step, and a lunge (Shift, a head-butt) just started. */
+  /** Walking forward this step. */
   pushing(): boolean;
-  lunging(): boolean;
   /** Its warmth, 0 to 1: cold, its displays don't count and its push is weak. */
   warmth(): number;
   /** How full it is, 0 to 1: hungry, its push and lunge are weak too. */
@@ -313,7 +333,7 @@ export interface Suitor {
  * and bobbing his head, then adding push-ups as it holds its ground. Standing still and facing him,
  * the lizard bobs back on its own (only for show and a goal: no male backs down to it).
  * Up close it's bodies (scuffle.ts): touching, they push, the stronger holding and the weaker slid
- * back; a lunge (Shift) that lands knocks the other back, one that misses leaves the lunger off
+ * back; a lunge (his, or the lizard's: F, rearUp) that lands knocks the other back, one that misses leaves the lunger off
  * balance. Nothing holds the lizard: it can walk off any time.
  * A rock is won by being up on its top, its male off it, for `HOLD_TIME`: he's beaten, and slinks
  * off flat to sulk at the field's edge, coming back later to challenge (kept off the top as long,
@@ -354,7 +374,9 @@ export class Rivals {
   private moveZ = 0;
   tumble = 0;
   private offBalance = 0;
-  private lungeLeft = 0;
+  /** The lizard's own lunge (F): rearing up, throwing itself forward, or getting its feet back; and how long for (s). */
+  lunge: 'gather' | 'lunge' | 'off' | null = null;
+  private lungeT = 0;
   /** A challenger up on the lizard's rock while it's off it (s). */
   private retake = 0;
   /** Tests not about them stop them. */
@@ -410,10 +432,30 @@ export class Rivals {
     return this.rivals.some((r) => r.state === 'warn' || r.state === 'chase') ? 'watched' : 'none';
   }
 
-  /** A male fighting or chasing the lizard within `d` (m, middle to middle). */
-  fightingNear(d: number): boolean {
+  /** A male is fighting or chasing the lizard close by: F lunges rather than bites. */
+  get lungeable(): boolean {
     const p = this.suitor.player.position;
-    return this.rivals.some((r) => (r.state === 'warn' || r.state === 'chase') && Math.hypot(r.npc.body.position.x - p.x, r.npc.body.position.z - p.z) < d);
+    return this.rivals.some((r) => (r.state === 'warn' || r.state === 'chase') && Math.hypot(r.npc.body.position.x - p.x, r.npc.body.position.z - p.z) < REAR_NEAR);
+  }
+
+  /** The lizard rears up to lunge (F); false if it can't just now. */
+  rearUp(): boolean {
+    if (this.lunge || this.tumble > 0 || this.offBalance > 0 || !this.suitor.free() || !this.suitor.player.grounded) return false;
+    this.lunge = 'gather';
+    this.lungeT = 0;
+    return true;
+  }
+
+  /** Just throwing itself forward: a short spring, which carries it over a rock's steep foot. */
+  get springing(): boolean {
+    return this.lunge === 'lunge' && this.lungeT < REAR_SPRING;
+  }
+
+  /** The lizard's head and chest in its lunge, posed as the males' are: goals (radians) and how fast to go to them (1/s); null when it isn't lunging. */
+  lungePose(): { nod: number; rear: number; rate: number } | null {
+    if (!this.lunge) return null;
+    // It rears quicker than they do.
+    return { nod: POSE_NOD[this.lunge], rear: POSE_REAR[this.lunge], rate: POSE_RATE[this.lunge] * (this.lunge === 'gather' ? 2.5 : 1) };
   }
 
   /** The rival males where the bull might see them: out in the open unless already routed. */
@@ -573,7 +615,8 @@ export class Rivals {
   /** The lizard went down: whatever knock or stumble it was in is over. */
   callOff() {
     this.knockX = this.knockZ = this.moveX = this.moveZ = 0;
-    this.tumble = this.offBalance = this.lungeLeft = 0;
+    this.tumble = this.offBalance = 0;
+    this.lunge = null;
     this.retake = 0;
   }
 
@@ -904,8 +947,14 @@ export class Rivals {
     this.knockZ *= ease;
     this.tumble = Math.max(0, this.tumble - dt);
     this.offBalance = Math.max(0, this.offBalance - dt);
-    if (p.lunging() && free && this.tumble <= 0) this.lungeLeft = LUNGE_WINDOW;
-    const lunging = this.lungeLeft > 0;
+    if (this.lunge) {
+      this.lungeT += dt;
+      if (!free) this.lunge = null;
+      else if (this.lunge === 'gather' && this.lungeT > REAR_TIME) this.setLunge('lunge');
+      else if (this.lunge === 'off' && this.lungeT > REAR_REST) this.lunge = null;
+    }
+    const lunging = this.lunge === 'lunge';
+    const rearing = this.lunge === 'gather';
     let lungeLanded = false;
     let nearest = Infinity;
     // Cold or hungry, it pushes and lunges weaker.
@@ -941,8 +990,8 @@ export class Rivals {
       const dy = pf.y - npc.feet.y;
       const his = this.effort(r);
       const lizard: Side = {
-        push: p.pushing() && this.tumble <= 0 && this.offBalance <= 0 ? 1 : 0,
-        brace: this.tumble > 0 || this.offBalance > 0 ? 0 : LIZARD_BRACE,
+        push: (lunging || (p.pushing() && !rearing)) && this.tumble <= 0 && this.offBalance <= 0 ? 1 : 0,
+        brace: this.tumble > 0 || this.offBalance > 0 || rearing ? 0 : LIZARD_BRACE,
         mass: 1,
         k: uphill(dy) * warmth,
         faces: m.aFaces,
@@ -951,21 +1000,22 @@ export class Rivals {
       // The lizard's lunge landing on him.
       if (lunging && !lungeLanded && m.gap < LUNGE_REACH && m.aFaces > 0.5) {
         // Reared up for his lunge (the tell), he's caught off balance too: that's the moment to hit him.
-        const hit = butt(lizard, { ...him, offBalance: r.tumble > 0 || ((r.phase === 'off' || r.phase === 'gather') && r.state === 'warn') });
-        r.knockX -= m.nx * hit.knock;
-        r.knockZ -= m.nz * hit.knock;
+        const hit = butt({ ...lizard, k: Math.max(uphill(dy), REAR_SLOPE) * warmth * REAR_POWER }, { ...him, offBalance: r.tumble > 0 || ((r.phase === 'off' || r.phase === 'gather') && r.state === 'warn') });
+        const knock = Math.min(hit.knock, REAR_KNOCK_MAX / Math.sqrt(r.temper.mass));
+        r.knockX -= m.nx * knock;
+        r.knockZ -= m.nz * knock;
         this.knockX += m.nx * hit.bounce;
         this.knockZ += m.nz * hit.bounce;
-        if (hit.knock > TUMBLE) r.tumble = TUMBLE_TIME;
+        if (knock > TUMBLE) r.tumble = TUMBLE_TIME;
         if (hit.bounce > TUMBLE) this.knocked();
         r.sinceHit = 0;
         lungeLanded = true;
-        this.lungeLeft = 0;
-        this.onHit?.('butt', hit.knock);
+        this.setLunge('off');
+        this.onHit?.('butt', knock);
       }
       // His lunge or rush landing on it (once each).
       if ((r.phase === 'lunge' || r.phase === 'rush' || r.state === 'chase') && !r.landed && m.gap < LUNGE_REACH && m.bFaces > 0.5 && r.state !== 'hold' && r.state !== 'return') {
-        const hit = butt({ ...him, push: 1 }, { ...lizard, offBalance: this.offBalance > 0 || this.tumble > 0 });
+        const hit = butt({ ...him, push: 1 }, { ...lizard, offBalance: this.offBalance > 0 || this.tumble > 0 || rearing });
         // A chase's or a rush's shove is clumsier than a lunge's; a chase's shoulders it along
         // without bowling it over.
         const k = r.state === 'chase' ? 0.6 : r.phase === 'rush' ? 0.5 : 1;
@@ -1011,10 +1061,13 @@ export class Rivals {
     this.moveZ += ((free ? liftZ : 0) - this.moveZ) * f;
     by ??= this.rivals.find((r) => r.state !== 'routed')?.npc.body.collider ?? null;
     if (free && by && Math.hypot(this.moveX, this.moveZ) > 1e-4) pl.shove(this.moveX * dt, this.moveZ * dt, by);
-    // A lunge that ran out with a male close by and hit nothing: off balance.
-    if (lunging && !lungeLanded && (this.lungeLeft -= dt) <= 0 && nearest < MISS_NEAR) {
-      this.offBalance = MISS_TIME;
-      this.onHit?.('miss', 0);
+    // A lunge that ran out, hitting nothing: off balance, if a male's close by.
+    if (this.lunge === 'lunge' && this.lungeT > REAR_LUNGE_TIME) {
+      this.setLunge('off');
+      if (nearest < MISS_NEAR) {
+        this.offBalance = MISS_TIME;
+        this.onHit?.('miss', 0);
+      }
     }
   }
 
@@ -1022,7 +1075,15 @@ export class Rivals {
   private knocked() {
     if (this.tumble <= 0) this.tumbles++;
     this.tumble = TUMBLE_TIME;
-    this.lungeLeft = 0;
+    this.lunge = null;
+  }
+
+  private setLunge(phase: 'lunge' | 'off') {
+    // Off it goes at once: standing still, it would only be getting up speed.
+    const pl = this.suitor.player;
+    if (phase === 'lunge') pl.velocity.set(Math.sin(pl.yaw) * REAR_SPEED, pl.velocity.y, Math.cos(pl.yaw) * REAR_SPEED);
+    this.lunge = phase;
+    this.lungeT = 0;
   }
 
 

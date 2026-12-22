@@ -680,6 +680,8 @@ export interface BeachTestHooks
     chosen: boolean;
     /** The player's display under way (s in), or -1. */
     playerDisplay: number;
+    /** The lizard's own lunge (F): rearing up, going, or finding its feet; null when it isn't. */
+    lunge: string | null;
   };
   /** Send rival `i` off to sulk now (its rock vacant), bring it back to challenge now, or have the bull charge it off (`routed`). */
   rivalTo(i: number, state: 'retreat' | 'return' | 'routed'): void;

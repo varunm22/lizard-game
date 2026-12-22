@@ -79,7 +79,11 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   through each other's (`RIVAL_GROUP`): only the drawn bodies meet (user report 2026-12-21: the two
   physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
   walking forward into him (× `vigour(warmth)` × `stamina(fullness)`), and braces standing (`LIZARD_BRACE`). A lunge
-  (Shift, `LUNGE_WINDOW`) that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
+  (F, `rearUp`, the males' own move, user ask 2026-12-22; Shift only runs) needs a male fighting or
+  chasing it within `REAR_NEAR` and no algae in reach, or F is a bite. It rears up (`REAR_TIME`, only
+  turning, off balance), then springs forward (`REAR_SPRING` clears a rock's steep foot, `REAR_SPEED`,
+  `REAR_LUNGE_TIME`), hitting `REAR_POWER` times as hard and hardly weaker uphill (`REAR_SLOPE`), up to
+  `REAR_KNOCK_MAX` by his weight; hook `rivals().lunge`. One that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
   braced male head on, half again more off balance), with a bounce off a braced heavier one; one
   that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
   `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
@@ -118,7 +122,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
   and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
-  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; lunging at a male within 0.4 m while hungry flashes "Hungry"; no objective hint for it).
+  `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; a lunge while hungry pops a small "Hungry" tag over the lizard, `BeachHud.hungry`; no objective hint for it).
 - **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its

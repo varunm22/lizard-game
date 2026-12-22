@@ -8,7 +8,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * stronger one holds and the weaker one is slid back, through the real world, off ledges and down
  * slopes. Strength is weight (a male drawn bigger is heavier), how squarely each faces the other,
  * whether each is pushing on or bracing, the slope between them, and the lizard's warmth. A lunge
- * (Shift) that lands knocks the other back; one that misses leaves the lunger off balance.
+ * (a male's, or the lizard's: F) that lands knocks the other back; one that misses leaves the lunger off balance.
  * Everything here is pure: `Rivals` applies it to the bodies.
  */
 
@@ -105,9 +105,8 @@ export const TUMBLE = 0.3;
 /** A tumbling lizard can't push or brace for this long (s); a lunge that misses leaves the lunger off balance this long. */
 export const TUMBLE_TIME = 0.55;
 export const MISS_TIME = 0.45;
-/** A lunge reaches this far (m, skin to skin) for this long after it starts (s). */
+/** A lunge reaches this far (m, skin to skin). */
 export const LUNGE_REACH = 0.03;
-export const LUNGE_WINDOW = 0.2;
 
 /** How much the slope between them helps the higher one (dy, m, from it down to the other): up to half again. */
 export function uphill(dy: number): number {

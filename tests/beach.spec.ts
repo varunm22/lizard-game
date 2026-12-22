@@ -324,14 +324,22 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       const m = g.rivals().males[i];
       g.teleport(m.x + d * Math.sin(m.yaw), m.z + d * Math.cos(m.yaw), m.yaw + Math.PI);
     };
-    // A lunge (Shift) into the young male knocks him back.
-    before(0, 0.115);
-    steps(0.05, { move: { x: 0, y: 1 } });
+    // Running (Shift) is no lunge. F near a male is: it rears up, then springs at the young male and bowls him over.
+    before(0, 0.16);
+    steps(0.2, { move: { x: 0, y: 0 }, run: true });
+    const ran = g.rivals().lunge;
+    before(0, 0.16);
     let knock = 0;
-    g.setInput({ move: { x: 0, y: 1 }, run: true } as never, 6);
-    for (let i = 0; i < 6; i++) {
+    let bowledHim = false;
+    const phases: (string | null)[] = [];
+    g.setInput({ move: { x: 0, y: 0 }, bite: true } as never, 1);
+    for (let i = 0; i < 40; i++) {
       g.advance(1);
-      knock = Math.max(knock, g.rivals().males[0].knock);
+      if (i === 0) g.setInput({ move: { x: 0, y: 0 } } as never, 40);
+      const now = g.rivals();
+      if (now.lunge !== phases[phases.length - 1]) phases.push(now.lunge);
+      knock = Math.max(knock, now.males[0].knock);
+      bowledHim ||= now.males[0].tumble > 0;
     }
     steps(1);
     // Standing in front of the seasoned male, it's bowled over by his lunge.
@@ -342,16 +350,16 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
     const m2 = g.rivals().males[2];
     const from = Math.hypot(g.player().x - m2.x, g.player().z - m2.z);
     steps(1.2, { move: { x: 0, y: -1 } });
-    steps(0.8);
     const pl = g.player();
     const away = Math.hypot(pl.x - g.rivals().males[2].x, pl.z - g.rivals().males[2].z) - from;
+    steps(0.8);
     // Up to the old male on his rock.
     const rock = g.displayRocks()[1];
     g.teleport(rock.x, rock.z - 0.25, 0);
     for (let i = 0; i < 30 && !(g.rivals().males[1].state === 'warn' && g.rivals().males[1].pose); i++) steps(0.1, { move: { x: 0, y: 0.5 } });
     // Head on, walking into him and lunging now and then for 12 s: he keeps his rock.
     for (let f = 0; f < 12 * 60; f++) {
-      g.setInput({ move: { x: steer(rock.x, rock.z), y: 1 }, run: f % 50 === 0 } as never, 1);
+      g.setInput({ move: { x: steer(rock.x, rock.z), y: 1 }, bite: f % 50 === 0 } as never, 1);
       g.advance(1);
     }
     const headOn = { won: g.rivals().won[1], state: g.rivals().males[1].state };
@@ -394,8 +402,11 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
       g.setInput(input as never, 1);
       g.advance(1);
     }
-    return { knock, bowled, away, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
+    return { ran, phases, bowledHim, knock, bowled, away, headOn, upFirst, lured: { won: g.rivals().won[1], raced: raced > 0, onTop: g.rivals().males[1].onTop }, run: g.run() };
   });
+  expect(r.ran).toBeNull();
+  expect(r.phases.slice(0, 3)).toEqual(['gather', 'lunge', 'off']);
+  expect(r.bowledHim).toBe(true);
   expect(r.knock).toBeGreaterThan(0.1);
   expect(r.bowled).toBeGreaterThan(0);
   expect(r.away).toBeGreaterThan(0.1);

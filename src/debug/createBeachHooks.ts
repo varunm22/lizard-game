@@ -175,6 +175,7 @@ export function createBeachHooks(ctx: BeachHookContext): BeachTestHooks {
       courtship: rivals.courtship,
       chosen: rivals.chosen,
       playerDisplay: ctx.playerDisplay(),
+      lunge: rivals.lunge,
     }),
     rivalTo: (i, state) => (state === 'routed' ? rivals.rout(i) : rivals.send(i, state)),
     placeRival: (i, x, z, yaw) => {
