@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
-import { IGNORE_STEMS } from '../world/terrain';
+import { groundHeight, IGNORE_STEMS } from '../world/terrain';
 import { LIZARD_GAIT_SPEED, LIZARD_SWIM_SPEED, type LizardModel } from './lizardModel';
 import type { PlayerController } from './controller';
 import type { MoveState } from './state';
@@ -33,6 +33,17 @@ const SAMPLE_UP = 0.025;
 const SAMPLE_DOWN = 0.1;
 /** Climbing, the front of the body reaches this far ahead for the top, so the front feet lead. */
 const CLIMB_LOOKAHEAD = 0.025;
+/**
+ * The spine fit follows ground up to about 30 degrees by bending at the hips and chest. On anything
+ * steeper (climbing out of the water up a rock face) the whole body leans with the face first, by as
+ * much as it's steeper than LEAN_FROM (radians), up to MAX_LEAN, and the fit works in that leaning
+ * frame. The lean eases at LEAN_RATE per second.
+ */
+const LEAN_FROM = 0.45;
+const MAX_LEAN = 1.1;
+const LEAN_RATE = 14;
+/** How far under the body the hind feet can hang and still set the lean (m). */
+const LEAN_HANG = 0.06;
 /** How fast sampled heights ease to new values (per second): smooths stepping over an edge. */
 const SURFACE_RATE = 30;
 /**
@@ -76,10 +87,15 @@ export class LizardVisual {
   private rollQ = new THREE.Quaternion();
   private pitchQ = new THREE.Quaternion();
   private local = new THREE.Vector3();
+  /** Up off the face the body leans with; straight up on anything gentler. */
+  private bodyUp = UP.clone();
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   /** Surface height at each sample, relative to the physics feet height, eased. */
   private heights = SAMPLES.map(() => 0);
   private hindSlope = 0;
+  /** How far the body leans back with a steep face under it (radians, positive raises the snout), and the surface in that frame. */
+  private lean = 0;
+  private leaning = SAMPLES.map((s) => ({ s, y: 0 }));
   private sampleUp = SAMPLE_UP;
   private legs: LegReach;
   readonly clearance: BodyClearance;
@@ -130,8 +146,10 @@ export class LizardVisual {
     const resample = !this.lowDetail || this.lowFrame++ % LOW_DETAIL_EVERY === 0;
     if (resample) this.sampleSurface(standing, fx, fz, this.lowDetail ? dt * LOW_DETAIL_EVERY : dt);
 
-    const ahead = top === null ? 0 : CLIMB_LOOKAHEAD;
-    const fit = (this.fit = fitSpine(this.model.rig, (s) => this.surfaceAt(s > 0 ? s + ahead : s), this.hindSlope));
+    this.leanWithFace(standing, dt);
+    // Up a face it's already leaning on, the feet are on it and don't reach ahead.
+    const ahead = top === null ? 0 : CLIMB_LOOKAHEAD * Math.max(0, 1 - Math.abs(this.lean) / LEAN_FROM);
+    const fit = (this.fit = fitSpine(this.model.rig, (s) => this.surfaceAt(s > 0 ? s + ahead : s), this.hindSlope - this.lean));
     const bend = this.model.bend;
     bend.chest = fit.chest - fit.hips;
     bend.neck = fit.neck - fit.chest;
@@ -145,9 +163,14 @@ export class LizardVisual {
     this.yawQ.setFromAxisAngle(UP, yaw);
     this.local.copy(this.normal).applyQuaternion(this.rollQ.copy(this.yawQ).invert());
     this.rollQ.setFromAxisAngle(Z, Math.atan2(-this.local.x, this.local.y));
-    this.pitchQ.setFromAxisAngle(X, -fit.hips - p.swimPitchAt(alpha));
+    this.pitchQ.setFromAxisAngle(X, -fit.hips - this.lean - p.swimPitchAt(alpha));
     this.swimLift += ((p.swimming ? SWIM_LIFT : 0) - this.swimLift) * (1 - Math.exp(-SWIM_LIFT_RATE * dt));
-    this.model.root.position.copy(this.feet).y += fit.rootY + this.swimLift;
+    const back = fit.rootY * Math.sin(this.lean);
+    this.model.root.position.copy(this.feet);
+    this.model.root.position.x -= fx * back;
+    this.model.root.position.z -= fz * back;
+    this.model.root.position.y += fit.rootY * Math.cos(this.lean) + this.swimLift;
+    this.bodyUp.set(-fx * Math.sin(this.lean), Math.cos(this.lean), -fz * Math.sin(this.lean));
     this.model.root.quaternion.copy(this.yawQ).multiply(this.rollQ).multiply(this.pitchQ);
 
     this.model.play(this.downed ? 'collapse' : state, this.downed ? 0.1 : (CROSS_FADE[state] ?? 0.2));
@@ -181,6 +204,9 @@ export class LizardVisual {
       if (standing) {
         const hit = this.cast(this.feet.x + fx * SAMPLES[i], this.feet.z + fz * SAMPLES[i]);
         h = hit === null ? -SAMPLE_DOWN : this.sampleUp - hit.timeOfImpact;
+        // Ground rising steeply ahead is above where the ray starts, which then misses it.
+        const ground = groundHeight(this.feet.x + fx * SAMPLES[i], this.feet.z + fz * SAMPLES[i]);
+        if (ground !== null) h = Math.max(h, ground - this.feet.y);
       }
       this.heights[i] += (h - this.heights[i]) * ease;
     }
@@ -219,9 +245,35 @@ export class LizardVisual {
     this.feet.y = surface + this.shellGap;
   }
 
+  /**
+   * Lean the body back or forward with a face too steep for the spine to follow by bending, and
+   * turn the sampled surface into that leaning frame (about the feet under the body's centre).
+   */
+  private leanWithFace(standing: boolean, dt: number) {
+    const { hindFoot, frontFoot } = this.model.rig;
+    const at = (s: number) => {
+      const t = (s - SAMPLES[0]) / (SAMPLES[1] - SAMPLES[0]);
+      const i = Math.min(Math.floor(t), SAMPLES.length - 2);
+      return this.heights[i] + (this.heights[i + 1] - this.heights[i]) * (t - i);
+    };
+    // Over a drop the feet hang rather than reach down it, so only what's near the body's height counts.
+    const slope = Math.atan2(at(frontFoot.s) - Math.max(at(hindFoot.s), -LEAN_HANG), frontFoot.s - hindFoot.s);
+    const goal = standing ? THREE.MathUtils.clamp(slope - LEAN_FROM, 0, MAX_LEAN) : 0;
+    this.lean += (goal - this.lean) * (1 - Math.exp(-LEAN_RATE * dt));
+    if (this.lean < 1e-3) this.lean = 0;
+    const c = Math.cos(this.lean);
+    const n = Math.sin(this.lean);
+    SAMPLES.forEach((s, i) => {
+      this.leaning[i].s = s * c + this.heights[i] * n;
+      this.leaning[i].y = this.heights[i] * c - s * n;
+    });
+  }
+
   /** The surface just under a foot, or null if it's out of the leg's reach. */
   private footGround(x: number, y: number, z: number): number | null {
-    this.footRay.origin = { x, y: y + FOOT_PROBE, z };
+    const u = this.bodyUp;
+    this.footRay.origin = { x: x + u.x * FOOT_PROBE, y: y + u.y * FOOT_PROBE, z: z + u.z * FOOT_PROBE };
+    this.footRay.dir = { x: -u.x, y: -u.y, z: -u.z };
     const hit = castSurfaceRay(this.world, this.footRay, 2 * FOOT_PROBE, IGNORE_STEMS, this.player.body);
     return hit && hit.timeOfImpact > 0 ? y + FOOT_PROBE - hit.timeOfImpact : null;
   }
@@ -235,10 +287,12 @@ export class LizardVisual {
     return castSurfaceRay(this.world, this.ray, length, IGNORE_STEMS, this.player.body);
   }
 
-  /** Eased surface height at `s` along the body, linear between samples. */
+  /** Eased surface height at `s` along the body in its leaning frame, linear between samples. */
   private surfaceAt(s: number): number {
-    const t = THREE.MathUtils.clamp((s - SAMPLES[0]) / (SAMPLES[1] - SAMPLES[0]), 0, SAMPLES.length - 1);
-    const i = Math.min(Math.floor(t), SAMPLES.length - 2);
-    return this.heights[i] + (this.heights[i + 1] - this.heights[i]) * (t - i);
+    const p = this.leaning;
+    let i = 0;
+    while (i < p.length - 2 && p[i + 1].s < s) i++;
+    const t = THREE.MathUtils.clamp((s - p[i].s) / Math.max(1e-6, p[i + 1].s - p[i].s), 0, 1);
+    return p[i].y + (p[i + 1].y - p[i].y) * t;
   }
 }

@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d';
 import { FIXED_DT, startLoop } from '../loop';
 import { createScene, followSun } from '../render/scene';
 import { pushAnimalsOff } from '../creatures/solidBody';
-import { ANIMAL_GROUP, buildTerrain, EDGE_WALL_GROUP, IGNORE_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, terrainHeight } from '../world/terrain';
+import { ANIMAL_GROUP, buildTerrain, EDGE_WALL_GROUP, IGNORE_IGUANAS, IGUANA_GROUP, PLANT_STEM_GROUP, PLAYER_GROUP, RIVAL_GROUP, terrainHeight } from '../world/terrain';
 import { updateUnderwaterView, WATER_Y, waterDepth } from '../world/shore';
 import { covers } from '../world/obstacles';
 import { Cover } from '../world/cover';
@@ -46,19 +46,20 @@ import { Birds } from './birds';
 import { Seaweed } from './seaweed';
 import { Nest } from './nest';
 import crabUrl from '../assets/crab.glb?url';
-import { displayNod, displayRear, EASE, OLD_ROCK, Rivals, RIVALS, SURGE, WIN } from './rivals';
+import { displayNod, displayRear, FED_ENOUGH, OLD_ROCK, REAR_STRIDE, Rivals, RIVALS } from './rivals';
 import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
+import { RockGlow, type RockGlowState } from './rockGlow';
 
 const TEXT: HudText = {
   intro:
     '<h2>Sea lion beach</h2>' +
     "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
     '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
-    '<li>You\'re <b>cold</b> from the sea: below half warmth your head-bobs impress nobody and your shove is weak. Bask on the black lava. You\'re <b>hungry</b> too: bite (<b>F</b>) the algae on the lava at the waterline.</li>' +
-    '<li>Rival males hold the rocks and bob their heads at you. <b>Stand your ground</b>, still and facing him, and you bob back: the younger ones back down. Walk on into one to butt heads, lunging (<b>Shift</b>) as he eases off. Back away whenever you like.</li>' +
-    "<li>The females only watch the <b>old male's rock</b>. He's too big to shove, and he chases intruders off. The bull isn't so patient.</li></ul>" +
+    '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae.</li>' +
+    '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>F</b> to rear up and lunge.</li>' +
+    '<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch.</li></ul>' +
     '<span class="go">Move to start.</span>',
   watched: 'A rival is warning you off!',
   chased: 'Charge!',
@@ -68,7 +69,7 @@ const TEXT: HudText = {
 };
 
 /** Rays for the ground itself: past plants, sea lions, iguanas, the lizard and the edge walls. */
-const SURFACE_ONLY = (0xffff << 16) | (0xffff & ~(EDGE_WALL_GROUP | PLANT_STEM_GROUP | IGUANA_GROUP | PLAYER_GROUP | ANIMAL_GROUP));
+const SURFACE_ONLY = (0xffff << 16) | (0xffff & ~(EDGE_WALL_GROUP | PLANT_STEM_GROUP | IGUANA_GROUP | RIVAL_GROUP | PLAYER_GROUP | ANIMAL_GROUP));
 
 /** The sea lion beach (`?level=beach`), the last stage: ashore past the bull, and win a rock on the lek. */
 export async function beach() {
@@ -90,6 +91,11 @@ export async function beach() {
   const player = new PlayerController(world, new THREE.Vector3(START.x, terrainHeight(START.x, START.z), START.z), (PLAYER_GROUP << 16) | 0xffff);
   player.setFeet(player.feetAt(1, new THREE.Vector3()), START.yaw);
   player.stillGroups = IGNORE_IGUANAS;
+  // Its shores and tide pools drop off up to about 16 cm.
+  player.bankReach = 0.18;
+  // The rival males' physics bodies are only lizard-sized under their bigger drawn ones: walking, it
+  // passes through them, and their drawn bodies meet and push in code (Rivals.stepBodies).
+  player.moveGroups = (0xffff << 16) | (0xffff & ~RIVAL_GROUP);
   const states = new MovementStateMachine();
   const lizard = await LizardModel.load(lizardUrl);
   await wearBreedingColours(lizard);
@@ -155,22 +161,27 @@ export async function beach() {
     femaleModels.push(m);
   }
   let rawInput: InputState | null = null;
-  let lunged = false;
   const free = (): boolean => (run.state === 'ready' || run.state === 'running') && !wounds.down && !player.swimming;
   const rivals: Rivals = new Rivals(rivalModels, femaleModels, scene, world, {
     player,
     free,
     moving: () => !!rawInput && (rawInput.move.x !== 0 || rawInput.move.y !== 0),
     pushing: () => !!rawInput && rawInput.move.y > 0,
-    lunging: () => lunged,
     warmth: () => vitals.warmth,
+    fullness: () => vitals.fullness,
   });
+  // Lunging hungry: a word that it's weak (the push and lunge are, see stamina).
+  rivals.onRear = () => {
+    if (vitals.fullness < FED_ENOUGH) beachHud.hungry();
+  };
   const run: BeachRun = new BeachRun(player, wounds, vitals, sealions, rivals, birds);
   sealions.prey = run.prey;
   // The bull sees rival males off his beach too: that's what gets the old male off his rock.
   sealions.intruders = () => rivals.intruders();
-  sealions.onCharge = (i) => rivals.rout(i);
+  sealions.onCharge = (i, fx, fz, by) => rivals.rout(i, fx, fz, by);
   const climate = new ClimateSense(player, cover, () => [...rivals.rivals.map((r) => r.npc), ...rivals.females.map((f) => f.npc)].map((n) => n.body.position), waterDepth, beachLava);
+  const rockGlow = new RockGlow(scene);
+  const glowStates: RockGlowState[] = rivals.owner.map(() => 'held');
   const markers = new Markers(scene, { start: START, finish: { x: 1e3, z: 1e3, r: 0 }, safe: [] });
 
   const fade = new OccluderFade(world, obstacles);
@@ -182,7 +193,6 @@ export async function beach() {
   const beachHud = createBeachHud();
   const vitalsPanel = createVitalsPanel();
   const eatPrompt = createEatPrompt();
-  let canEat = false;
   wounds.onStrike = createHitFlash();
   stageSelect();
   // The objective over the goals: the one thing that finishes the stage.
@@ -226,21 +236,23 @@ export async function beach() {
   };
   rivals.onEvent = (what, rock) => {
     const say: Record<string, [string, string]> = {
-      outDisplayed: ['He backs down', 'Out-displayed, he goes off to sulk.'],
-      won: ['Shoved off!', 'He goes off to sulk. His rock is free.'],
-      lost: ['Pushed back', 'He holds his ground. Try again, lunging (Shift) as he eases off.'],
-      yielded: ['You back off', 'He keeps his rock.'],
-      flinched: ['Flinched', 'Hold still, facing him, till your head-bob is done.'],
-      claimed: ['Your rock!', 'Hold it: he will be back for it.'],
+      answered: ['', ''],
+      won: ['', ''],
+      oldBeaten: ['The old male gives up!', 'He quits the lek.'],
+      claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
       cold: ['Too cold', 'A cold display impresses nobody. Bask on the black lava first.'],
-      chase: ['He comes after you!', "Too big to shove. Keep just ahead of him, at a walk."],
-      routed: ['Charged off!', 'The bull sees him off the beach. His rock is free.'],
-      lostRock: ['Rock lost', 'Off your rock too long, or pushed off it.'],
+      chase: ['', ''],
+      routed: ['The bull bowls him over!', 'He flees the lek. His rock is free.'],
+      lostRock: ['', ''],
       chosen: ['', ''],
       female: ['', ''],
     };
-    const [t, d] = what === 'claimed' && rock === OLD_ROCK ? ['The best rock!', 'A female will come over. Face her and hold still to bob for her.'] : say[what];
+    // Which rock it is, counting west to east by how tough its male is; until the best one's won, where to look next.
+    const better = rivals.won[OLD_ROCK] ? '' : 'But the females seem to be around a better one.';
+    const claimed: [string, string] =
+      rock === OLD_ROCK ? ['The best rock!', 'A female will come over. Face her and hold still to bob for her.'] : [`Rock ${rock === 0 ? 1 : 2} won!`, better];
+    const [t, d] = what === 'claimed' ? claimed : say[what];
     if (t) flashMessage(t, d);
   };
   runKeys('beach', run);
@@ -257,10 +269,9 @@ export async function beach() {
   const groundedFeet = new THREE.Vector3();
   const cameraPusher = { x: 0, y: 0, z: 0, r: 0.03 };
   const pushers = [...lizard.bodySpheres, ...rivalModels.flatMap((m) => m.bodySpheres), ...femaleModels.flatMap((m) => m.bodySpheres), cameraPusher];
-  let runWas = false;
 
   const hooks = createBeachHooks({
-    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent: (home: boolean | null) => (nestParent = home), playerDisplay: () => rivals.playerDisplayT,
+    world, obstacles, player, states, camera, followCam, fade, run, sealions, rivals, birds, vitals, wounds, algae, nest, setNestParent: (home: boolean | null) => (nestParent = home), playerDisplay: () => rivals.playerDisplayT, skinDepth: () => visual.clearance.skinDepth(),
     setInput: (i, forSteps = 0) => {
       forcedInput = i;
       forcedSteps = forSteps;
@@ -276,11 +287,17 @@ export async function beach() {
   const tick = (dt: number) => {
     let input = forcedInput ? { ...frameInput, ...forcedInput } : frameInput;
     rawInput = input;
-    lunged = input.run && !runWas;
-    runWas = input.run;
+    // F: rearing up to lunge at a rival male close by, or else a bite (algae in reach goes before a beaten male).
+    if (input.bite && !wounds.down) {
+      if (rivals.lungeFirst || (rivals.lungeTarget() && !feeding.inReach())) rivals.rearUp();
+      else feeding.bite();
+    }
+    // Bowled over by a rival's lunge, it scrambles: a little say in where it goes, no running or lunging.
     if (run.held) input = { ...input, ...still };
-    // Head to head, walking on is the push (the match moves the pair); turning and backing off are its own.
-    else if (rivals.match && input.move.y > 0) input = { ...input, move: { x: input.move.x, y: 0 }, run: false };
+    else if (rivals.tumble > 0) input = { ...input, move: { x: input.move.x * 0.6, y: input.move.y * 0.3 }, run: false };
+    // Its own lunge: reared up it can only turn, then it goes straight ahead, then finds its feet.
+    else if (rivals.lunge === 'lunge') input = { ...input, move: { x: 0, y: 1 }, run: true, jump: rivals.springing };
+    else if (rivals.lunge) input = { ...input, move: { x: input.move.x, y: 0 }, run: false, jump: false };
     run.step(dt, input.move.x !== 0 || input.move.y !== 0);
     sealions.step(dt);
     rivals.step(dt);
@@ -296,8 +313,7 @@ export async function beach() {
       groomed: false,
     });
     wounds.step(dt);
-    if (frameInput.bite && !wounds.down) feeding.bite();
-    player.speedScale = plants.speedScale(tickFeet.x, tickFeet.z, Math.sin(player.yaw), Math.cos(player.yaw)) * vitals.speedScale;
+    player.speedScale = plants.speedScale(tickFeet.x, tickFeet.z, Math.sin(player.yaw), Math.cos(player.yaw)) * vitals.speedScale * (rivals.lunge === 'lunge' ? REAR_STRIDE : 1);
     pushAnimalsOff(world, player);
     player.step(dt, input);
     if (forcedSteps > 0 && --forcedSteps === 0) forcedInput = null;
@@ -313,11 +329,13 @@ export async function beach() {
   };
   const updateViews = (alpha: number, frameDt: number) => {
     visual.downed = wounds.down;
-    // Its own head-bobs (and push-ups, answering his) as it stands its ground; head to head, leaning in.
-    const nodGoal = rivals.match ? 0.15 + 0.1 * Math.sin(run.time * 10) : displayNod(rivals.playerDisplayT);
-    const rearGoal = rivals.match ? 0.06 : displayRear(rivals.playerDisplayT, rivals.playerLevel);
-    lizard.nod += (nodGoal - lizard.nod) * (1 - Math.exp(-30 * frameDt));
-    lizard.rear += (rearGoal - lizard.rear) * (1 - Math.exp(-30 * frameDt));
+    // Its own head-bobs (and push-ups, answering his) as it stands its ground; bowled over, head thrown up.
+    const lunge = rivals.lungePose();
+    const nodGoal = rivals.tumble > 0 ? 0.35 : (lunge?.nod ?? displayNod(rivals.playerDisplayT));
+    const rearGoal = rivals.tumble > 0 ? 0 : (lunge?.rear ?? displayRear(rivals.playerDisplayT, rivals.playerLevel));
+    const poseEase = 1 - Math.exp(-(lunge?.rate ?? 30) * frameDt);
+    lizard.nod += (nodGoal - lizard.nod) * poseEase;
+    lizard.rear += (rearGoal - lizard.rear) * poseEase;
     visual.update(states.state, alpha, frameDt);
     player.feetAt(alpha, feet);
     const steering = player.bodyTurning || player.horizontalSpeed > 0.02;
@@ -337,12 +355,14 @@ export async function beach() {
     algae.update(frameDt);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
-    canEat = !wounds.down && !!feeding.inReach();
-    eatPrompt(canEat);
+    // What F would do now: lunge at a rival up for a fight (not while one is under way, or it's bowled over), or eat.
+    const lunges = rivals.lungeFirst;
+    const ready = !wounds.down && (lunges ? !rivals.lunge && rivals.tumble <= 0 : !!feeding.inReach());
+    eatPrompt(ready, lunges ? 'to lunge' : 'to eat');
     markers.update(frameDt, camera.position);
-    const m = rivals.match;
-    beachHud.shove(m && m.push / WIN, !!m && m.t >= SURGE && m.t < SURGE + EASE);
-    beachHud.claim(rivals.claiming && rivals.claiming.t / 2);
+    for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
+    rockGlow.update(frameDt, glowStates);
+    beachHud.claim(rivals.claiming && rivals.claiming.t / rivals.holdTime(rivals.claiming.rock));
     if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
       messageLeft = null;
       if (run.state === 'running' || run.state === 'ready') hud.message(null);

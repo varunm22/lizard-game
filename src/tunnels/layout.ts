@@ -306,7 +306,7 @@ const KEY = new THREE.Vector3(-0.35, 1, 0.45).normalize();
  */
 export function rockShade(nx: number, ny: number, nz: number, ao: number): number {
   const facing = nx * KEY.x + ny * KEY.y + nz * KEY.z;
-  const key = facing > 0.55 ? 1 : facing > 0.05 ? 0.82 : 0.68;
+  const key = facing > 0.55 ? 1 : facing > 0.05 ? 0.87 : 0.76;
   const hollow = ao > 0.7 ? 1 : ao > 0.45 ? 0.78 : 0.6;
   return key * hollow;
 }

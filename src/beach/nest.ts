@@ -6,8 +6,13 @@ import { toonify, toonGradient } from '../render/toon';
 import { WATER_Y } from '../world/shore';
 import { PENGUIN_ROCKS } from './layout';
 
-/** The penguin's egg sits this far behind its feet (m, away from the water), and is this long. */
+/** The penguin's eggs sit this far behind its feet (m, away from the water), and are this long. */
 const EGG_BACK = 0.035;
+/** A second nest on the point, up from the first (m, from its eggs), its pair at sea too; and how far apart a clutch's two eggs lie. */
+const SECOND = { x: -0.1, z: 0.36 } as const;
+const EGG_APART = 0.024;
+/** The crab only comes out with the lizard this near the nests (m): no eggs are lost while it's off elsewhere. */
+export const WATCH = 2.5;
 export const EGG_LENGTH = 0.026;
 /** Where the crab lurks, from the nest (m): in the lava's cracks up the point, out of the sun. */
 const LURK = { x: 0.19, z: 0.21 } as const;
@@ -25,20 +30,22 @@ const AT_EGG = 0.03;
 export type ThiefState = 'lurk' | 'creep' | 'peck' | 'flee';
 
 /**
- * The Galápagos penguin's nest on the point: one egg on the bare lava behind the penguin that goes
- * to sea and back (the species lays in a crack or a small cave and builds nothing). While it's away a
- * Sally Lightfoot crab, one of the egg's real raiders, creeps out of the cracks for it, and left at it
- * long enough it breaks the egg. The lizard up and about near the crab sends it scuttling back, and
- * standing by the egg keeps it off; with the egg whole when the parent comes back, it's guarded.
- * The crab is the island's crab model and clips, walking sideways the way they do; it has no collider.
+ * The Galápagos penguins' nests on the point: two, each with the species' clutch of two eggs on the bare
+ * lava (it lays in a crack or a small cave and builds nothing). While the penguin that goes to sea and
+ * back is away, a Sally Lightfoot crab, one of the eggs' real raiders, creeps out of the cracks for the
+ * nearest egg left alone, and left at it long enough breaks it, then comes for another. The lizard up
+ * and about near the crab sends it scuttling back, and standing by an egg keeps it off that one. With
+ * the crab seen off and any egg whole when the parent comes back, they're guarded. Eggs lost are laid
+ * again by the next trip. The crab is the island's crab model and clips, walking sideways the way they
+ * do; it has no collider.
  */
 export class Nest {
-  readonly egg: THREE.Mesh;
-  readonly eggAt = new THREE.Vector3();
+  readonly eggs: { mesh: THREE.Mesh; at: THREE.Vector3; broken: boolean }[] = [];
+  /** The egg the crab is after. */
+  private after: { mesh: THREE.Mesh; at: THREE.Vector3; broken: boolean };
   readonly crab: THREE.Object3D;
   state: ThiefState = 'lurk';
-  /** The egg broken this run, and times it was guarded (whole when the parent came back after the crab came for it). */
-  broken = false;
+  /** Times the eggs were guarded (the crab seen off, and some whole when the parent came back). */
   guarded = 0;
   /** Times the crab was sent off this run (tests), and how long it's been at the egg (s). */
   scares = 0;
@@ -49,9 +56,9 @@ export class Nest {
   yaw = 0;
   private prevYaw = 0;
   private t = 0;
-  /** The parent has been away this long (s), and the crab has come for the egg while it was. */
+  /** The parent has been away this long (s), and the lizard has kept the crab off meanwhile. */
   private away = 0;
-  private tried = false;
+  private helped = false;
   private mixer: THREE.AnimationMixer;
   private actions: Record<string, THREE.AnimationAction>;
   private playing: THREE.AnimationAction | null = null;
@@ -63,16 +70,25 @@ export class Nest {
     private surface: (x: number, z: number) => number,
   ) {
     const home = PENGUIN_ROCKS[0];
+    const geometry = eggGeometry();
+    const material = new THREE.MeshToonMaterial({ color: 0xece6d6, gradientMap: toonGradient() });
     // Behind its feet, away from the water (it faces the sea).
-    this.eggAt.set(home.x - Math.sin(home.yaw) * EGG_BACK, 0, home.z - Math.cos(home.yaw) * EGG_BACK);
-    this.eggAt.y = surface(this.eggAt.x, this.eggAt.z);
-    this.egg = new THREE.Mesh(eggGeometry(), new THREE.MeshToonMaterial({ color: 0xece6d6, gradientMap: toonGradient() }));
-    this.egg.name = 'penguin-egg';
-    this.egg.position.copy(this.eggAt);
-    // Lying on its side, as eggs do.
-    this.egg.rotation.set(0, home.yaw + 1.2, Math.PI / 2);
-    this.egg.position.y += EGG_LENGTH * 0.36;
-    scene.add(this.egg);
+    const first = { x: home.x - Math.sin(home.yaw) * EGG_BACK, z: home.z - Math.cos(home.yaw) * EGG_BACK, yaw: home.yaw };
+    for (const nest of [first, { x: first.x + SECOND.x, z: first.z + SECOND.z, yaw: home.yaw + 0.9 }]) {
+      for (const side of [-0.5, 0.5]) {
+        const at = new THREE.Vector3(nest.x + Math.cos(nest.yaw) * EGG_APART * side, 0, nest.z - Math.sin(nest.yaw) * EGG_APART * side);
+        at.y = surface(at.x, at.z);
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.name = 'penguin-egg';
+        mesh.position.copy(at);
+        // Lying on its side, as eggs do, each its own way.
+        mesh.rotation.set(0, nest.yaw + 1.2 + side * 0.7, Math.PI / 2);
+        mesh.position.y += EGG_LENGTH * 0.36;
+        scene.add(mesh);
+        this.eggs.push({ mesh, at, broken: false });
+      }
+    }
+    this.after = this.eggs[0];
 
     toonify(gltf.scene);
     const rig = gltf.scene.getObjectByName('Crab');
@@ -84,7 +100,7 @@ export class Nest {
     scene.add(this.crab);
     this.mixer = new THREE.AnimationMixer(this.crab);
     this.actions = createAnimationActions(this.mixer, gltf.animations, []);
-    this.lurk.set(this.eggAt.x + LURK.x, 0, this.eggAt.z + LURK.z);
+    this.lurk.set(first.x + LURK.x, 0, first.z + LURK.z);
     this.lurk.y = surface(this.lurk.x, this.lurk.z);
     this.reset();
   }
@@ -93,18 +109,30 @@ export class Nest {
     return new Nest(await loadGltf(url), scene, surface);
   }
 
-  /** A new run: the egg whole, the crab in its crack. */
+  /** Eggs still whole. */
+  get left(): number {
+    return this.eggs.filter((e) => !e.broken).length;
+  }
+
+  private layAll() {
+    for (const e of this.eggs) {
+      e.broken = false;
+      e.mesh.visible = true;
+    }
+  }
+
+  /** A new run: the eggs whole, the crab in its crack. */
   reset() {
-    this.broken = false;
-    this.egg.visible = true;
+    this.layAll();
+    this.after = this.eggs[0];
     this.state = 'lurk';
     this.t = 0;
     this.away = 0;
-    this.tried = false;
+    this.helped = false;
     this.pecked = 0;
     this.pos.copy(this.lurk);
     this.prev.copy(this.pos);
-    this.yaw = this.prevYaw = Math.atan2(-(this.eggAt.z - this.lurk.z), this.eggAt.x - this.lurk.x);
+    this.yaw = this.prevYaw = Math.atan2(-(this.after.at.z - this.lurk.z), this.after.at.x - this.lurk.x);
     this.play('idle');
   }
 
@@ -117,32 +145,46 @@ export class Nest {
     this.prevYaw = this.yaw;
     this.t += dt;
     if (parentHome) {
-      // Back on the egg: guarded, if the crab came for it while it was away and it's still whole.
-      if (this.away > 0 && this.tried && !this.broken) this.guarded++;
+      // Back on the eggs: guarded, if the lizard kept the crab off while it was away and any are whole.
+      if (this.away > 0 && this.helped && this.left > 0) this.guarded++;
       this.away = 0;
-      this.tried = false;
-    } else this.away += dt;
+      this.helped = false;
+    } else {
+      if (this.away === 0) this.layAll();
+      this.away += dt;
+    }
     const near = about && Math.hypot(lizard.x - this.pos.x, lizard.z - this.pos.z) < SCARE;
-    const guarding = about && Math.hypot(lizard.x - this.eggAt.x, lizard.z - this.eggAt.z) < GUARD;
+    const by = (e: { at: THREE.Vector3 }) => Math.hypot(lizard.x - e.at.x, lizard.z - e.at.z);
+    const guarding = about && by(this.after) < GUARD;
     if (near && (this.state === 'creep' || this.state === 'peck')) {
       this.state = 'flee';
       this.t = 0;
       this.scares++;
+      this.helped = true;
     }
     switch (this.state) {
       case 'lurk':
         this.play('idle');
-        if (this.walkTo(this.lurk, false, dt) && !parentHome && !this.broken && !guarding && this.away > WAIT && this.t > LIE_LOW) {
+        if (this.walkTo(this.lurk, false, dt) && !parentHome && this.left > 0 && by(this.eggs[0]) < WATCH && this.away > WAIT && this.t > LIE_LOW) {
+          // Out for the nearest egg with nobody standing by it.
+          const free = this.eggs.filter((e) => !e.broken && !(about && by(e) < GUARD));
+          if (free.length === 0) {
+            this.helped = true;
+            break;
+          }
+          const far = (e: { at: THREE.Vector3 }) => Math.hypot(e.at.x - this.pos.x, e.at.z - this.pos.z);
+          this.after = free.reduce((a, b) => (far(b) < far(a) ? b : a));
           this.state = 'creep';
-          this.tried = true;
+          this.pecked = 0;
           this.t = 0;
         }
         break;
       case 'creep':
         if (parentHome || guarding) {
+          if (guarding) this.helped = true;
           this.state = 'lurk';
           this.t = LIE_LOW;
-        } else if (this.walkTo(this.eggAt, false, dt, AT_EGG)) {
+        } else if (this.walkTo(this.after.at, false, dt, AT_EGG)) {
           this.state = 'peck';
           this.t = 0;
         }
@@ -155,8 +197,8 @@ export class Nest {
           this.state = 'flee';
           this.t = 0;
         } else if (this.pecked >= PECK_TIME) {
-          this.broken = true;
-          this.egg.visible = false;
+          this.after.broken = true;
+          this.after.mesh.visible = false;
           this.state = 'lurk';
           this.t = 0;
         }

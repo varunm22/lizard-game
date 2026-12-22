@@ -6,10 +6,13 @@ import { forestCover, lavaCover, sandCover, shoreDistance } from './layout';
 import { carveShore, lavaRelief, WATER_Y } from './shore';
 import { LEVEL } from '../level';
 import { duneColour, duneHeight } from '../dunes/layout';
-import { lagoonColour, lagoonHeight } from '../lagoon/layout';
+import { lagoonColour, lagoonHeight, lagoonLava } from '../lagoon/layout';
 import { tunnelsColour, tunnelsHeight } from '../tunnels/layout';
 import { beachColour, beachHeight } from '../beach/layout';
+import { lavaCells, pahoe, pahoehoe } from './basalt';
+import { causticGround } from './seaLight';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
+import { lavaGround } from '../render/lavaDetail';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
 import { basinDip, basinFloor, basinGap } from '../island/basin';
 
@@ -43,12 +46,17 @@ export const CACTUS_GROUP = 0x0020;
  * wherever the iguanas are.
  */
 export const ANIMAL_GROUP = 0x0040;
+/**
+ * The beach's rival males (src/beach/rivals.ts): the lizard and they pass through each other's
+ * physics bodies, their drawn bodies meeting and pushing in code (`src/beach/scuffle.ts`) instead.
+ */
+export const RIVAL_GROUP = 0x0080;
 /** Queries that see everything but the other iguanas and animals. */
-export const IGNORE_IGUANAS = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~ANIMAL_GROUP);
+export const IGNORE_IGUANAS = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~RIVAL_GROUP & ~ANIMAL_GROUP);
 /** Queries that see everything but the iguanas' bodies, the player's included, and the animals'. */
-export const IGNORE_BODIES = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~PLAYER_GROUP & ~ANIMAL_GROUP);
+export const IGNORE_BODIES = (0xffff << 16) | (0xffff & ~IGUANA_GROUP & ~RIVAL_GROUP & ~PLAYER_GROUP & ~ANIMAL_GROUP);
 /** Queries that see neither plant stems nor the other iguanas and animals. */
-export const IGNORE_STEMS_AND_IGUANAS = IGNORE_STEMS & ~IGUANA_GROUP & ~ANIMAL_GROUP;
+export const IGNORE_STEMS_AND_IGUANAS = IGNORE_STEMS & ~IGUANA_GROUP & ~RIVAL_GROUP & ~ANIMAL_GROUP;
 /** Bodies that see past the animals: the other iguanas and hatchlings, on their own errands. */
 export const IGNORE_ANIMALS = (0xffff << 16) | (0xffff & ~ANIMAL_GROUP);
 
@@ -121,6 +129,9 @@ const MUD = new THREE.Color(0x4a3e2c);
 const LAVA = new THREE.Color(0x353130);
 const LAVA_CREST = new THREE.Color(0x544c46);
 const LAVA_WET = new THREE.Color(0x222020);
+const LAVA_GREY = new THREE.Color(0x4a4846);
+const LAVA_RUST = new THREE.Color(0x4a3a31);
+const LAVA_SEAM = new THREE.Color(0x151415);
 
 /** Colour of the island's ground at (x, z), height y, into `c`. */
 function islandColour(x: number, z: number, y: number, c: THREE.Color) {
@@ -139,10 +150,17 @@ function islandColour(x: number, z: number, y: number, c: THREE.Color) {
   if (sand > 0) c.lerp(tmp.copy(SAND).lerp(WET_SAND, wet), sand);
   const lava = lavaCover(x, z);
   if (lava > 0) {
-    // Ropy crests weathered lighter, cracks and pits darker.
+    // Pahoehoe in its lobes (colour only: the ground's shape is the tests' footing): each lobe its
+    // own shade, fresh black, weathered grey or rusty, ropy crests catching the light, dark seams
+    // between lobes, vesicles pitting the skin.
+    pahoehoe(x, z, 0);
+    const { seam, rope } = pahoe;
+    const lobe = lavaCells(x, z, 0.42, 61, 0.4);
+    tmp.copy(LAVA).lerp(LAVA_GREY, smoothstep(-0.2, 0.8, lobe.id) * 0.6).lerp(LAVA_RUST, smoothstep(0.4, 0.9, valueNoise(x / 0.7 - 3, z / 0.7 + 2, 57)) * 0.5);
     const crest = smoothstep(0.7, 0.95, ridgedNoise(x / 0.22 + 3, z / 0.22 - 8, 11));
-    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.06 + 9, z / 0.06 - 2, 33));
-    tmp.copy(LAVA).lerp(LAVA_CREST, crest).lerp(LAVA_WET, Math.max(wet, 0.6 * pit));
+    tmp.lerp(LAVA_CREST, Math.max(0.6 * crest, 0.5 * rope + 0.2 * smoothstep(0.5, 0.1, lobe.d)));
+    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
+    tmp.lerp(LAVA_SEAM, Math.max(0.85 * seam, 0.4 * pit)).lerp(LAVA_WET, wet);
     c.lerp(tmp, lava);
   }
   const dip = basinDip(x, z);
@@ -193,8 +211,46 @@ function groundGrid(size: number, cells: number, skip?: (x: number, z: number) =
   geo.setIndex(index);
   geo.computeVertexNormals();
   if (LEVEL === 'dunes') rippleAttribute(geo);
+  if (LAVA_AT) {
+    // How much of each vertex is bare pahoehoe, for its ropes and seams drawn per pixel (`lavaGround`).
+    const lava = new Float32Array(n * n);
+    for (let i = 0; i < n * n; i++) lava[i] = LAVA_AT(positions[i * 3], positions[i * 3 + 2]);
+    geo.setAttribute('aLava', new THREE.BufferAttribute(lava, 1));
+  }
   return geo;
 }
+
+/** The physics heightfield's samples, column-major as Rapier takes them; null until the terrain is built. */
+let grid: Float32Array | null = null;
+/** Handle of the heightfield's collider; null until the terrain is built. */
+export let groundCollider: number | null = null;
+
+/**
+ * Height of the ground as built (the triangles of the mesh and heightfield, not the curve they're
+ * sampled from) at (x, z), or null off the walkable square. The heightfield has no inside, so a ray
+ * that starts under it misses and a shape sunk into it doesn't overlap it; this tells those apart.
+ */
+export function groundHeight(x: number, z: number): number | null {
+  const u = (x / TERRAIN_SIZE + 0.5) * CELLS;
+  const v = (z / TERRAIN_SIZE + 0.5) * CELLS;
+  if (!grid || !(u >= 0 && v >= 0 && u < CELLS && v < CELLS)) return null;
+  const ix = Math.floor(u);
+  const iz = Math.floor(v);
+  const fu = u - ix;
+  const fv = v - iz;
+  const at = (i: number, j: number) => grid![i * (CELLS + 1) + j];
+  const right = at(ix + 1, iz);
+  const down = at(ix, iz + 1);
+  if (fu + fv <= 1) {
+    const a = at(ix, iz);
+    return a + (right - a) * fu + (down - a) * fv;
+  }
+  const b = at(ix + 1, iz + 1);
+  return b + (down - b) * (1 - fu) + (right - b) * (1 - fv);
+}
+
+/** Where the ground is bare pahoehoe (0 to 1), on the stages whose lava gets its detail per pixel. */
+const LAVA_AT = LEVEL === 'island' ? lavaCover : LEVEL === 'lagoon' ? lagoonLava : null;
 
 /** Build the toon-shaded ground mesh and its Rapier heightfield collider, plus walls at the edge. */
 export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
@@ -205,6 +261,9 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       ? new THREE.MeshBasicMaterial({ vertexColors: true })
       : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   if (LEVEL === 'dunes') rippleSand(material as THREE.MeshToonMaterial);
+  if (LAVA_AT) lavaGround(material, WATER_Y);
+  // The beach's sea throws caustics on the sand under it.
+  if (LEVEL === 'beach') causticGround(material as THREE.MeshToonMaterial);
   const inner = new THREE.Mesh(groundGrid(TERRAIN_SIZE, CELLS), material);
   const half = TERRAIN_SIZE / 2;
   const outer =
@@ -231,9 +290,10 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       heights[ix * (CELLS + 1) + iz] = terrainHeight(x, z);
     }
   }
-  world.createCollider(
+  grid = heights;
+  groundCollider = world.createCollider(
     RAPIER.ColliderDesc.heightfield(CELLS, CELLS, heights, { x: TERRAIN_SIZE, y: 1, z: TERRAIN_SIZE }).setFriction(1),
-  );
+  ).handle;
 
   // Invisible walls just inside the heightfield's edge so nothing walks off the world.
   const wall = half - 0.1;

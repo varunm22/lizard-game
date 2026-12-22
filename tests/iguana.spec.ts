@@ -470,6 +470,28 @@ test('walking into an iguana end-on pushes it slowly out of the way', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('a basking iguana the lizard keeps pushing gets up and goes', async ({ page }) => {
+  const errors = await bootGame(page, { iguanas: [0] });
+  const spot = await openGround(page);
+  const run = await page.evaluate((spot) => {
+    const g = window.__game!;
+    g.iguanaPlace(0, spot.x, spot.z, spot.yaw);
+    g.advance(3, false);
+    const ig = g.iguanas()[0];
+    const fx = Math.sin(ig.yaw);
+    const fz = Math.cos(ig.yaw);
+    g.teleport(ig.x - fx * 0.17, ig.z - fz * 0.17, ig.yaw);
+    g.advance(3, false);
+    g.setInput({ move: { x: 0, y: 1 } }, 120);
+    g.advance(120, false);
+    return { before: ig.activity, after: g.iguanas()[0].activity };
+  }, spot);
+  // Placed to bask for a minute, it puts up with being pushed for a moment, then leaves its spot.
+  expect(run.before).toBe('bask');
+  expect(run.after).not.toBe('bask');
+  expect(errors).toEqual([]);
+});
+
 test("an iguana passing close behind the lizard doesn't pull the camera in", async ({ page }) => {
   const errors = await bootGame(page, { iguanas: [0] });
   const spot = await openGround(page);

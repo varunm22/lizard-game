@@ -6,7 +6,7 @@ import { terrainHeight } from '../world/terrain';
  * foot and fading out upward, its sides brighter edge-on, unfogged and drawn over nothing (it never
  * writes depth), so it reads as a beacon rather than a solid thing.
  */
-function column(radius: number, height: number, colour: THREE.ColorRepresentation, strength: number) {
+export function column(radius: number, height: number, colour: THREE.ColorRepresentation, strength: number) {
   const geometry = new THREE.CylinderGeometry(radius, radius, height, 48, 1, true).translate(0, height / 2, 0);
   const material = new THREE.ShaderMaterial({
     uniforms: { colour: { value: new THREE.Color(colour) }, time: { value: 0 }, strength: { value: strength } },
@@ -52,7 +52,7 @@ const SAFE_COLUMN = { height: 0.6, strength: 0.22, near: 1.2, far: 3.5 };
 const SAFE_REACHED = 0xb6f0a0;
 
 /** A glowing ring lying on the ground round a spot, following its rise and fall. */
-function ring(x: number, z: number, radius: number, width: number, colour: THREE.ColorRepresentation, ground: (x: number, z: number) => number) {
+export function ring(x: number, z: number, radius: number, width: number, colour: THREE.ColorRepresentation, ground: (x: number, z: number) => number) {
   const segments = 96;
   const positions: number[] = [];
   const along: number[] = [];

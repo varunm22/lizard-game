@@ -270,10 +270,13 @@ test('backing into the big rock, the tail bends round it instead of going into i
   await teleport(page, rock.x, rock.z + 0.2, 0);
   await page.evaluate(() => window.__game!.viewFrom({ x: 0.1, y: 0.2, z: 0.03 }));
   let deepest = 0;
+  let soles = 0;
   for (let i = 0; i < 25; i++) {
     await page.evaluate(() => window.__game!.setInput({ move: { x: 0, y: -1 } }, 4));
     await steps(page, 4, false);
-    deepest = Math.max(deepest, ...(await page.evaluate(() => window.__game!.clearance())));
+    const depths = await page.evaluate(() => window.__game!.clearance());
+    deepest = Math.max(deepest, ...depths.slice(0, 8));
+    soles = Math.max(soles, ...depths.slice(8));
   }
   await steps(page, 1);
   await screenshot(page, 'tail-rock.png');
@@ -281,6 +284,8 @@ test('backing into the big rock, the tail bends round it instead of going into i
   // It backed up far enough for the tail (11 cm behind the hips) to reach well into the rock.
   expect((await player(page)).z).toBeLessThan(rock.z + 0.16);
   expect(deepest).toBeLessThan(0.001);
+  // The soles graze the ground they step on by up to about 2 mm.
+  expect(soles).toBeLessThan(0.003);
 });
 
 test('resting beside the big rock, the tail sways up to the rock and stops there instead of lifting over it', async ({ page }) => {

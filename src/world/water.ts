@@ -3,6 +3,8 @@ import { toonGradient } from '../render/toon';
 import { OCEAN_X0, SEA_DEPTH, WATER_Y } from './shore';
 import { terrainHeight } from './terrain';
 import { LEVEL } from '../level';
+import { PALETTE } from '../render/scene';
+import { SEA_NOISE_GLSL, seaUniforms } from './seaLight';
 
 const LAGOON = LEVEL === 'lagoon';
 const TUNNELS = LEVEL === 'tunnels';
@@ -47,7 +49,7 @@ const SEA_LOOK = { shallow: '0.42, 0.86, 0.82', deep: '0.16, 0.5, 0.66', alpha: 
 const LOOK = TUNNELS
   ? { shallow: '0.3, 0.42, 0.4', deep: '0.08, 0.16, 0.18', alpha: '0.25, 0.8', wash: 0.2 }
   : LAGOON
-    ? { shallow: '0.46, 0.72, 0.58', deep: '0.14, 0.38, 0.36', alpha: '0.3, 0.86', wash: 0.4 }
+    ? { shallow: '0.44, 0.74, 0.64', deep: '0.12, 0.36, 0.38', alpha: '0.2, 0.8', wash: 0.4 }
     : SEA_LOOK;
 /** Where the water is the sea's rather than LOOK's: in the tunnels, the cove and the tube's flooded mouth (GLSL, of p). */
 const OPEN_SEA = TUNNELS ? 'smoothstep(3.3, 4.1, p.y) * smoothstep(2.6, 3.2, p.x)' : '0.0';
@@ -60,6 +62,16 @@ float seaDepth(vec2 p) {
   vec2 uv = (p - vec2(${DEPTH_MAP.x0.toFixed(2)}, ${DEPTH_MAP.z0.toFixed(2)})) / vec2(${(DEPTH_MAP.x1 - DEPTH_MAP.x0).toFixed(2)}, ${(DEPTH_MAP.z1 - DEPTH_MAP.z0).toFixed(2)});
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return ${SEA_DEPTH.toFixed(2)};
   return texture2D(uDepth, uv).r * ${SEA_DEPTH.toFixed(2)};
+}
+`;
+
+/** Smooth value noise (0 to 1) for the chop's glitter. */
+const NOISE_GLSL = /* glsl */ `
+float waterHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float waterNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(waterHash(i), waterHash(i + vec2(1.0, 0.0)), f.x), mix(waterHash(i + vec2(0.0, 1.0)), waterHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 `;
 
@@ -159,7 +171,7 @@ export class Water {
           '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);',
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\nvarying vec2 vWaterXZ;`)
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${NOISE_GLSL}\nvarying vec2 vWaterXZ;`)
         .replace(
           '#include <color_fragment>',
           /* glsl */ `#include <color_fragment>
@@ -184,10 +196,17 @@ export class Water {
           vec2 rings = rippleHeight(vWaterXZ);
           float h = swell + rings.x;
           vec2 slope = (vec2(swellHeight(dx) + rippleHeight(dx).x, swellHeight(dz) + rippleHeight(dz).x) - h) / E;
-          // Foam on ripple crests, and a faint glint along the swells' tops.
+          // Foam on ripple crests; the swells' tops a shade lighter, their troughs a shade deeper.
           float foam = smoothstep(0.42, 0.52, rings.y);
-          float glint = smoothstep(0.0029, 0.0031, swell);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.98, 1.0), max(0.5 * foam, 0.2 * glint));
+          diffuseColor.rgb *= 0.94 + 0.12 * smoothstep(-0.003, 0.003, swell);
+          // Sun glitter: the tiny wind chop on the swells catching the sun in short, drifting flecks,
+          // only where each fleck is still bigger than a pixel (it would shimmer further off).
+          vec2 q = vWaterXZ * vec2(120.0, 75.0);
+          float chop = waterNoise(q + vec2(uTime * 1.3, uTime * 0.7)) * waterNoise(q * 0.61 - vec2(uTime * 0.9, uTime * 1.6));
+          float fine = 1.0 - smoothstep(0.35, 1.2, length(fwidth(q)));
+          float glitter = smoothstep(0.7, 0.78, chop) * fine * smoothstep(-0.002, 0.002, swell);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.98, 1.0), max(0.5 * foam, 0.6 * glitter));
+          diffuseColor.a = max(diffuseColor.a, 0.9 * glitter);
           diffuseColor.a = mix(diffuseColor.a, 0.7, foam);`,
         )
         .replace(
@@ -202,13 +221,100 @@ export class Water {
     const geometry = new THREE.PlaneGeometry(width, length, Math.round(width / SHEET.cell), Math.round(length / SHEET.cell))
       .rotateX(-Math.PI / 2)
       .translate(SHEET.west + width / 2, 0, SHEET.north + length / 2);
-    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh = new THREE.Mesh(geometry, BEACH ? this.toonSeaMaterial() : material);
     this.mesh.position.set(0, WATER_Y, 0);
     // The vertices move a few millimetres; don't let culling use the flat sheet's box.
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.name = 'water';
     scene.add(this.mesh);
+  }
+
+  /**
+   * The beach's sea, in the cel look's own style: a more lifelike sea's features in hard-edged
+   * bands (the user's pick, 2026-12-22, over a physically based look that made the cel-shaded trees
+   * and animals look out of place). Depth tints it in three flat steps; the sky's reflection
+   * comes in two bands towards the horizon; sun glints are hard white flecks off the small wind
+   * waves; the foam lace along the wash is cut out sharp. The toon light still shades only the
+   * swells and ripples, so the fine waves don't speckle its bands.
+   */
+  private toonSeaMaterial(): THREE.MeshToonMaterial {
+    const material = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: toonGradient(),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const sky = { value: new THREE.Color(PALETTE.sky) };
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms, seaUniforms, { uSkyTint: sky });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${HEIGHT_GLSL}\nvarying vec2 vWaterXZ;`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterXZ = transformed.xz;\ntransformed.y += swellHeight(transformed.xz);');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\n${HEIGHT_GLSL}\n${DEPTH_GLSL}\n${SEA_NOISE_GLSL}\nvarying vec2 vWaterXZ;\nuniform vec3 uSkyTint;\nuniform vec3 uSeaSun;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          /* glsl */ `#include <color_fragment>
+          vec2 p = vWaterXZ;
+          float depth = seaDepth(p);
+          // Three flat steps of colour and clearness: the thin sheet over the sand, the shallows, the deep.
+          float shelf = smoothstep(0.025, 0.03, depth);
+          float deep = smoothstep(0.13, 0.14, depth);
+          diffuseColor.rgb = mix(mix(vec3(0.5, 0.9, 0.84), vec3(0.2, 0.72, 0.74), shelf), vec3(0.1, 0.42, 0.6), deep);
+          diffuseColor.a = mix(mix(0.22, 0.5, shelf), 0.86, deep);
+          // Foam lace along the wash's leading edge, and a thin trail behind it, cut out sharp.
+          float wash = 0.004 + 0.003 * sin(uTime * 0.9 + p.y * 2.3) + 0.0015 * sin(uTime * 2.1 - p.y * 5.0);
+          float lace = rlFbm(p * 45.0 + vec2(uTime * 0.25, -uTime * 0.15));
+          float edgeLine = step(abs(depth - wash - 0.001), 0.0012) * step(0.47, lace);
+          float trail = step(depth, wash + 0.005) * step(0.0015, depth) * step(abs(lace - 0.55), 0.02);
+          float shoreFoam = max(edgeLine, trail);
+          const float E = 0.0015;
+          vec2 dx = p + vec2(E, 0.0);
+          vec2 dz = p + vec2(0.0, E);
+          vec2 rings = rippleHeight(p);
+          float h = swellHeight(p) + rings.x;
+          vec2 slope = (vec2(swellHeight(dx) + rippleHeight(dx).x, swellHeight(dz) + rippleHeight(dz).x) - h) / E;
+          // The small wind waves, for the reflection and glints only.
+          float t = uTime;
+          vec2 fine = slope;
+          fine += 0.05 * cos(dot(p, vec2(61.0, 23.0)) - t * 3.1) * vec2(61.0, 23.0) / 65.0;
+          fine += 0.04 * cos(dot(p, vec2(-37.0, 71.0)) - t * 3.7) * vec2(-37.0, 71.0) / 80.0;
+          fine += 0.03 * cos(dot(p, vec2(113.0, -54.0)) - t * 5.3) * vec2(113.0, -54.0) / 125.0;
+          vec2 q = p * 90.0 + vec2(t * 0.6, t * 0.35);
+          fine += 0.06 * vec2(rlNoise(q + vec2(0.05, 0.0)) - rlNoise(q - vec2(0.05, 0.0)), rlNoise(q + vec2(0.0, 0.05)) - rlNoise(q - vec2(0.0, 0.05))) / 0.1;
+          fine *= smoothstep(0.0, 0.03, depth);
+          float foam = max(shoreFoam, step(0.47, rings.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), foam);
+          diffuseColor.a = max(diffuseColor.a, 0.9 * foam);`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          /* glsl */ `#include <normal_fragment_begin>
+          normal = normalize(mat3(viewMatrix) * vec3(-slope.x, 1.0, -slope.y)) * faceDirection;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          /* glsl */ `// Seen from above: the sky reflected, in two bands towards the horizon, and the sun's glints.
+          if (faceDirection > 0.0) {
+            vec3 n = normalize(vec3(-fine.x, 1.0, -fine.y));
+            vec3 v = normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz);
+            float fresnel = pow(1.0 - max(dot(n, -v), 0.0), 5.0);
+            float band = 0.35 * smoothstep(0.1, 0.12, fresnel) + 0.35 * smoothstep(0.32, 0.35, fresnel);
+            outgoingLight = mix(outgoingLight, uSkyTint, band * (1.0 - foam));
+            diffuseColor.a = max(diffuseColor.a, band);
+            float glint = step(0.9965, dot(reflect(v, n), uSeaSun)) * (1.0 - foam) * smoothstep(0.02, 0.05, depth);
+            outgoingLight = mix(outgoingLight, vec3(1.0), glint);
+            diffuseColor.a = max(diffuseColor.a, glint);
+          }
+          #include <opaque_fragment>`,
+        );
+    };
+    return material;
   }
 
   /** Start a ripple at world (x, z), `delay` seconds from now; strength ~0.6 for a gentle touch up to 1.2 for a splash. */
@@ -233,5 +339,6 @@ export class Water {
   update(dt: number) {
     this.time += dt;
     this.uniforms.uTime.value = this.time;
+    seaUniforms.uSeaTime.value = this.time;
   }
 }
