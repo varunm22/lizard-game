@@ -20,6 +20,18 @@ const BANDS = [
   { colour: 0x3ea3ae, from: -0.15 },
   { colour: 0x24798c, from: -1 },
 ];
+// Under water (the only fog that starts at the camera) the fog thickens in flat steps, the way the
+// sea's colour deepens in steps seen from above: a slight easing at each step keeps the edges from
+// crawling as the camera moves. Fog that starts further out (the air's) is left smooth.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+  'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+  `if ( fogNear <= 0.0 ) {
+		float band = fogFactor * 4.0;
+		fogFactor = ( floor( band ) + smoothstep( 0.42, 0.58, fract( band ) ) ) * 0.25;
+	}
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );`,
+);
+
 /** The fog fades to the band at the horizon. */
 const FOG_COLOUR = new THREE.Color(BANDS[2].colour);
 /** Sun shafts: how many over the sea, their width (m) and how bright (added light). */
