@@ -17,7 +17,7 @@ export const VITALS = {
   heronHit: 0.4,
   sharkBite: 0.3,
   /** On the sea lion beach: caught by the bull's charge. */
-  bullHit: 0.35,
+  bullHit: 0.6,
   /** On its feet again at the spawn, it starts with these. */
   start: { health: 1, warmth: 0.7, fullness: 0.7, air: 1 },
   /** On the island it wakes up starving, this full, and has to forage on algae first (about 25 s before it's out of food). */

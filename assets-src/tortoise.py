@@ -113,8 +113,14 @@ def distance_to_edges(ids, max_d=40):
     return d
 
 
-def paint_shell(rng):
-    n = TEX_H
+_REGIONS = {}
+
+
+def shell_regions(n):
+    """The scutes laid out over the carapace's normalised coordinates at n x n: each pixel's scute
+    id, its distance in pixels from the nearest seam, and the coordinates themselves."""
+    if n in _REGIONS:
+        return _REGIONS[n]
     v, u = np.mgrid[0:n, 0:n] + 0.5
     xn = (u / n * 2 - 1) * SHELL_UV_PAD
     yn = (1 - 2 * v / n) * SHELL_UV_PAD  # front (-Y) at the top of the image
@@ -131,6 +137,31 @@ def paint_shell(rng):
     cost = ~marginal & ~vert
     ids[cost] = 300 + 10 * (xn[cost] > 0) + np.clip(((yn[cost] + 0.78) / 1.56 * 4).astype(int), 0, 3)
     d = distance_to_edges(ids)
+    _REGIONS[n] = (ids, d, xn, yn, r, u, v)
+    return _REGIONS[n]
+
+
+def scute_relief(fx, fy):
+    """How far (m) the carapace's surface stands out at normalised (fx, fy): each scute a low boss
+    rising to its areola, stepped by growth rings, sunk into a groove along every seam, as on an old
+    Galapagos tortoise's shell (the smooth dome read as one plastic cap)."""
+    n = TEX_H
+    ids, d, *_ = shell_regions(n)
+    u = int(min(n - 1, max(0, (fx / SHELL_UV_PAD * 0.5 + 0.5) * n)))
+    v = int(min(n - 1, max(0, (0.5 - 0.5 * fy / SHELL_UV_PAD) * n)))
+    dd = d[v, u]
+    if ids[v, u] >= 100 and ids[v, u] < 200:
+        boss = min(1.0, dd / 22.0)
+    else:
+        boss = min(1.0, dd / 34.0) ** 0.8
+    steps = 0.12 * (math.floor(dd / 7.0) / 5.0)
+    groove = max(0.0, 1 - dd / 4.0)
+    return 0.0055 * (boss * (0.88 + steps)) - 0.0025 * groove
+
+
+def paint_shell(rng):
+    n = TEX_H
+    ids, d, xn, yn, r, u, v = shell_regions(n)
     base = np.array(hexrgb('#5b5147'))
     img = np.tile(base, (n, n, 1))
     # Each scute a slightly different tone, its centre (the areola) paler and rougher.
@@ -262,7 +293,7 @@ def shell_hull_points():
 def build_carapace(mb):
     """The dome as rings from the crown out to the rim, then a lip that rolls under. UVs follow arc
     length down each meridian so the scutes on the steep sides aren't stretched."""
-    n_around, rings = 64, 20
+    n_around, rings = 160, 52
     ss = [math.sin(math.pi / 2 * i / rings) for i in range(1, rings + 1)]
     cols = []
     for k in range(n_around):
@@ -279,7 +310,14 @@ def build_carapace(mb):
         for a, b in zip(pts[:rings], pts[1:rings + 1]):
             arc.append(arc[-1] + (Vector(b) - Vector(a)).length)
         frac = [a / arc[-1] for a in arc] + [0.995, 0.99]
-        cols.append([(p, shell_uv(f * ox, f * oy)) for p, f in zip(pts, frac)])
+        # Raise the scutes off the dome along its outward normal (the solid hull keeps the smooth dome).
+        bumped = []
+        for i, (p, f) in enumerate(zip(pts, frac)):
+            if 0 < i <= rings:
+                out = Vector((p[0] / SHELL_W ** 2, (p[1] - CROWN_Y) / SHELL_L ** 2, max(0.0, p[2] - 0.02) / SHELL_TOP ** 2)).normalized()
+                p = tuple(Vector(p) + out * scute_relief(f * ox, f * oy) * min(1.0, (rings - i + 1) / 3))
+            bumped.append(p)
+        cols.append([(p, shell_uv(f * ox, f * oy)) for p, f in zip(bumped, frac)])
     crown = mb.vert((0.0, CROWN_Y, SHELL_TOP), 'body')
     ids = [[mb.vert(p, 'body') for p, _ in col[1:]] for col in cols]
     for k in range(n_around):

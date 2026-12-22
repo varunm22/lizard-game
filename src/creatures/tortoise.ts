@@ -639,7 +639,7 @@ export class Tortoise {
     const wx = wantA * dx + wantC * dz;
     const wz = wantA * dz - wantC * dx;
     const want = Math.hypot(wx, wz);
-    const got = player.shove(wx, wz, this.collider);
+    const got = player.shove(wx, wz, this.collider, true);
     return got > want * 0.6 || want < 1e-4;
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
-import { IGNORE_STEMS } from '../world/terrain';
+import { groundCollider, groundHeight, IGNORE_STEMS } from '../world/terrain';
 import { exactShape, surfacePose } from '../world/exactSurface';
 import type { LizardModel } from './lizardModel';
 
@@ -50,6 +50,9 @@ const TURN_OUT_RATE = 20;
 const TURN_BACK_RATE = 5;
 /** Furthest above a point inside something to look for the top of it (m). */
 const LOOK_UP = 0.1;
+
+/** Spacing (m) the ground's slope is measured over: about half a heightfield cell. */
+const SLOPE_STEP = 0.012;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const IDENTITY = new THREE.Quaternion();
@@ -272,6 +275,22 @@ export class BodyClearance {
     return out;
   }
 
+  /** How deep the drawn skin's deepest point is inside the world (m), over about `count` of its vertices, for tests. Skinned on the CPU, so not for every frame. */
+  skinDepth(count = 600): number {
+    this.model.root.updateMatrixWorld(true);
+    let deepest = 0;
+    this.model.root.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      const n = mesh.geometry.getAttribute('position').count;
+      for (let i = 0; i < n; i += Math.max(1, Math.floor(n / count))) {
+        const p = mesh.getVertexPosition(i, this.p).applyMatrix4(mesh.matrixWorld);
+        deepest = Math.max(deepest, this.pushOut(p, 0, this.push));
+      }
+    });
+    return deepest;
+  }
+
   /** Each kept-clear point as drawn, in world space, in the same order as `depths`. */
   points(): THREE.Vector3[] {
     this.model.root.updateMatrixWorld(true);
@@ -365,6 +384,24 @@ export class BodyClearance {
       undefined,
       this.exclude,
     );
-    return most;
+    return this.pushOutOfGround(p, r, most, out);
+  }
+
+  /**
+   * The ground's heightfield is a surface with no inside, so the queries above miss a point under it:
+   * out along the ground's normal, if that's further than the `most` already found (into `out`).
+   */
+  private pushOutOfGround(p: THREE.Vector3, r: number, most: number, out: THREE.Vector3): number {
+    const y = groundHeight(p.x, p.z);
+    if (y === null || y <= p.y) return most;
+    const at = (x: number, z: number) => groundHeight(x, z) ?? y;
+    const gx = (at(p.x + SLOPE_STEP, p.z) - at(p.x - SLOPE_STEP, p.z)) / (2 * SLOPE_STEP);
+    const gz = (at(p.x, p.z + SLOPE_STEP) - at(p.x, p.z - SLOPE_STEP)) / (2 * SLOPE_STEP);
+    const n = Math.hypot(1, gx, gz);
+    const need = (y - p.y) / n + r;
+    if (need <= most) return most;
+    this.from = groundCollider;
+    out.set(-gx, 1, -gz).multiplyScalar(need / n);
+    return need;
   }
 }

@@ -1,20 +1,29 @@
 """Generate Galapagos sea lions (Zalophus wollebaeki) for the beach stage -> src/assets/sea-lions.glb:
 a cow, a territorial bull and a pup, each one skinned mesh on a free rig the game poses
-(src/beach/sealions.ts). Checked against iNaturalist photos of the species (lying flat on sand,
-propped up on the fore-flippers with the neck raised, swimming, pups in a heap on lava).
+(src/beach/sealions.ts), painted in vertex colours. Checked against iNaturalist photos of the
+species (lying flat on sand, propped up on the fore-flippers with the neck raised, swimming, pups
+in a heap on lava; the side-on and three-quarter shots in the beach thread's comparison sheets).
 
 Run headless with the `bpy` pip package (Blender as a Python module):
 
     python3 assets-src/sea_lions.py
 
 What makes it read as this species rather than a generic seal:
-- An eared seal: long, thick, mobile neck; tiny rolled ear flaps behind the eyes; a dog-like
-  pointed muzzle with fat whisker pads, a black nose, and big dark eyes.
-- Long, naked, leathery fore-flippers coming out of the chest low down (it walks on them), and
-  hind flippers that trail back as a fan with the toe tips scalloped.
-- Cows: sleek, golden-tan to grey-brown dry (dark chocolate wet), paler on the belly and muzzle.
-  Bulls: half again as long, dark, with a massive folded neck and chest and a raised forehead
-  (the sagittal crest). Pups: small, chubby, dark brown, with a big head and eyes.
+- An eared seal, built front-heavy: the mass is in the chest and shoulders, a long thick neck runs
+  smoothly into a small head, and the body narrows hard behind the ribs to slim hips. Lying, the
+  belly spreads on the sand; the shoulder blades and hips show through the coat.
+- A small, dog-like head: a pointed muzzle with swollen whisker pads carrying long pale whiskers,
+  a dark nose with two slit nostrils, big dark eyes set forward in a darker ring, a steep brow, and
+  tiny rolled ear flaps behind the eyes. The mouth line runs back under the eye.
+- Long, naked fore-flippers coming out of the chest low down: furred to the wrist, then a broad,
+  leathery black blade, thick along its leading edge, with the digits showing as ridges, the first
+  (leading) one the longest. Hind flippers trail back as a fan of five long toes, the outer ones
+  longest, each running past a small nail to a flap of skin, so the end is scalloped.
+- Cows: sleek, golden-tan when dry, darker and greyer down the back, pale cream on the throat,
+  chest and belly, the muzzle paler again; the coat lightly mottled. Bulls: half again as long,
+  dark chocolate, a massive folded neck and chest and the slightly raised forehead (sagittal crest) of a
+  breeding male, often a paler crown. Pups: small and chubby, dark brown-black, with a big round
+  head, a short muzzle and huge eyes.
 
 Sizes keep to the game's scale, where animals are about a fifth of real size against the 0.19 m
 iguana (as the tortoise): a cow 0.30 m (1.5 m real), a bull 0.44 m (2.2 m), a pup 0.17 m (0.85 m).
@@ -40,33 +49,38 @@ from rigged import Builder, blend, export, flat_materials, free_rig, noise3, ski
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'assets', 'sea-lions.glb')
 
-# Body sections, snout to rump, in body lengths: (y, half width, top z, bottom z). The cow's.
+# The cow's body lying prone, snout to tail, in body lengths: (y, half width, top z, bottom z).
+# Measured off side-on and top-down photos: the head about an eighth of the length, the neck as
+# long again and thick, the girth greatest across the chest just behind the fore-flippers, then a
+# long taper to narrow hips and a stub of a tail.
 COW = [
-    (-0.507, 0.007, 0.150, 0.140),
-    (-0.498, 0.018, 0.159, 0.128),
-    (-0.484, 0.028, 0.166, 0.121),
-    (-0.465, 0.035, 0.174, 0.118),
-    (-0.445, 0.041, 0.185, 0.119),
-    (-0.425, 0.049, 0.200, 0.122),
-    (-0.405, 0.055, 0.210, 0.123),
-    (-0.385, 0.057, 0.213, 0.121),
-    (-0.365, 0.057, 0.208, 0.113),
-    (-0.343, 0.060, 0.201, 0.099),
-    (-0.312, 0.067, 0.193, 0.081),
-    (-0.272, 0.081, 0.188, 0.059),
-    (-0.222, 0.099, 0.187, 0.035),
-    (-0.162, 0.117, 0.188, 0.012),
-    (-0.092, 0.129, 0.186, 0.004),
-    (-0.012, 0.133, 0.180, 0.004),
-    (0.068, 0.129, 0.170, 0.004),
-    (0.148, 0.117, 0.154, 0.005),
-    (0.220, 0.098, 0.133, 0.008),
-    (0.288, 0.075, 0.106, 0.012),
-    (0.345, 0.052, 0.080, 0.015),
-    (0.392, 0.031, 0.057, 0.019),
-    (0.425, 0.012, 0.040, 0.025),
+    (-0.492, 0.006, 0.150, 0.140),
+    (-0.487, 0.014, 0.156, 0.130),
+    (-0.478, 0.020, 0.160, 0.123),
+    (-0.466, 0.025, 0.164, 0.119),
+    (-0.453, 0.030, 0.170, 0.117),
+    (-0.440, 0.036, 0.183, 0.117),
+    (-0.424, 0.045, 0.198, 0.117),
+    (-0.406, 0.050, 0.206, 0.116),
+    (-0.387, 0.053, 0.206, 0.113),
+    (-0.366, 0.053, 0.198, 0.105),
+    (-0.338, 0.063, 0.190, 0.080),
+    (-0.302, 0.078, 0.185, 0.054),
+    (-0.260, 0.098, 0.184, 0.031),
+    (-0.212, 0.117, 0.188, 0.013),
+    (-0.158, 0.126, 0.191, 0.006),
+    (-0.098, 0.134, 0.191, 0.002),
+    (-0.032, 0.131, 0.183, 0.002),
+    (0.038, 0.121, 0.169, 0.003),
+    (0.108, 0.105, 0.150, 0.004),
+    (0.176, 0.086, 0.128, 0.006),
+    (0.240, 0.067, 0.105, 0.009),
+    (0.296, 0.050, 0.083, 0.012),
+    (0.342, 0.036, 0.063, 0.015),
+    (0.383, 0.022, 0.047, 0.019),
+    (0.418, 0.008, 0.036, 0.024),
 ]
-# Where the joints sit, in body lengths (Blender space, y forward is negative).
+# Where the joints sit, in body lengths (Blender space, forward is -y).
 JOINTS = {
     'hips': ((0, 0.38, 0.040), (0, 0.12, 0.090)),
     'spine': ((0, 0.12, 0.090), (0, -0.10, 0.100)),
@@ -76,24 +90,25 @@ JOINTS = {
     'jaw': ((0, -0.405, 0.132), (0, -0.50, 0.132)),
 }
 for s, side in ((1, 'L'), (-1, 'R')):
-    JOINTS['arm_' + side] = ((0.07 * s, -0.16, 0.065), (0.112 * s, -0.135, 0.024))
-    JOINTS['fore_' + side] = ((0.112 * s, -0.135, 0.024), (0.142 * s, -0.095, 0.009))
-    JOINTS['hand_' + side] = ((0.142 * s, -0.095, 0.009), (0.25 * s, 0.03, 0.004))
+    JOINTS['arm_' + side] = ((0.07 * s, -0.175, 0.075), (0.122 * s, -0.16, 0.022))
+    JOINTS['fore_' + side] = ((0.122 * s, -0.16, 0.022), (0.152 * s, -0.092, 0.007))
+    JOINTS['hand_' + side] = ((0.152 * s, -0.092, 0.007), (0.29 * s, 0.10, 0.004))
     JOINTS['thigh_' + side] = ((0.028 * s, 0.30, 0.036), (0.036 * s, 0.385, 0.019))
-    JOINTS['foot_' + side] = ((0.036 * s, 0.385, 0.019), (0.07 * s, 0.53, 0.004))
+    JOINTS['foot_' + side] = ((0.036 * s, 0.385, 0.019), (0.072 * s, 0.552, 0.004))
 
-ALONG = [(-0.385, 'head'), (-0.335, 'neck'), (-0.26, 'neck'), (-0.18, 'chest'), (-0.11, 'chest'), (-0.01, 'spine'), (0.09, 'spine'), (0.21, 'hips')]
+ALONG = [(-0.385, 'head'), (-0.335, 'neck'), (-0.25, 'neck'), (-0.17, 'chest'), (-0.15, 'chest'), (0.07, 'spine'), (0.1, 'spine'), (0.26, 'hips')]
 
+# Coat colours by kind: back, flank, belly, throat, muzzle, nose and eye ring, flipper skin.
 VARIANTS = {
-    'Cow': dict(length=0.30, seed=3, colours={
-        'Coat': '#9c8569', 'Back': '#86735d', 'Belly': '#b9a386', 'Muzzle': '#ae9a80',
-        'Flipper': '#3b322b', 'Nose': '#26201c', 'Eye': '#0b0908', 'Shine': '#ffffff', 'Mouth': '#5a2c2a'}),
-    'Bull': dict(length=0.44, seed=5, colours={
-        'Coat': '#6f5e4d', 'Back': '#5e5043', 'Belly': '#8a7660', 'Muzzle': '#857360',
-        'Flipper': '#2f2823', 'Nose': '#1e1a17', 'Eye': '#0b0908', 'Shine': '#ffffff', 'Mouth': '#5a2c2a'}),
-    'Pup': dict(length=0.17, seed=7, colours={
-        'Coat': '#55463a', 'Back': '#463a30', 'Belly': '#6c5a49', 'Muzzle': '#7a6652',
-        'Flipper': '#2c2520', 'Nose': '#1e1a17', 'Eye': '#0b0908', 'Shine': '#ffffff', 'Mouth': '#5a2c2a'}),
+    'Cow': dict(length=0.30, seed=3, coat={
+        'back': '#7d6a55', 'flank': '#a98d67', 'belly': '#cdb690', 'throat': '#d6c19c', 'muzzle': '#c3aa86',
+        'dark': '#3d322b', 'skin': '#2e2723', 'crown': None}),
+    'Bull': dict(length=0.44, seed=5, coat={
+        'back': '#4a3d33', 'flank': '#5e4c3d', 'belly': '#6f5b48', 'throat': '#66513f', 'muzzle': '#7a6650',
+        'dark': '#2a221d', 'skin': '#25201c', 'crown': '#8c7558'}),
+    'Pup': dict(length=0.17, seed=7, coat={
+        'back': '#3a2e26', 'flank': '#4a3b30', 'belly': '#5c4a3b', 'throat': '#5e4c3c', 'muzzle': '#76614d',
+        'dark': '#211b17', 'skin': '#27211d', 'crown': None}),
 }
 
 
@@ -101,27 +116,32 @@ def sections(kind):
     out = []
     for y, w, top, bot in COW:
         if kind == 'Bull':
-            # A massive neck and chest, the forehead raised in a crest, a broader muzzle.
-            neck = math.exp(-((y + 0.27) / 0.11) ** 2)
-            w *= 1 + 0.42 * neck
-            top += 0.05 * neck
-            bot -= 0.025 * neck * (y < -0.25)
-            crest = math.exp(-((y + 0.395) / 0.03) ** 2)
-            top += 0.03 * crest
+            # A massive neck and chest, the forehead a little raised in a low crest that runs back into
+            # the neck (a Galapagos bull's is slight next to a Californian one's), a broader muzzle.
+            neck = math.exp(-((y + 0.27) / 0.12) ** 2)
+            chest = math.exp(-((y + 0.16) / 0.1) ** 2)
+            w *= 1 + 0.5 * neck + 0.12 * chest
+            top += 0.03 * neck + 0.012 * chest
+            bot -= 0.045 * neck * (y < -0.22)
+            crest = math.exp(-((y + 0.385) / (0.04 if y < -0.385 else 0.07)) ** 2)
+            top += 0.006 * crest
             if y < -0.44:
                 w *= 1.15
+            if y > 0.0:
+                # Leaner behind: the bulk is all up front.
+                w *= 1 - 0.08 * min(1.0, y / 0.2)
         elif kind == 'Pup':
-            # A big round head on a short neck, a chubby body.
+            # A big round head on a short neck, a short muzzle, a chubby body.
             if y < -0.3:
-                k = 1.25
-                cy, cz = -0.34, 0.15
-                y = cy + (y - cy) * 1.05
+                k = 1.27
+                cy, cz = -0.35, 0.152
+                y = cy + (y - cy) * (0.92 if y < -0.44 else 1.03)
                 w *= k
                 top = cz + (top - cz) * k
                 bot = cz + (bot - cz) * k
             else:
-                w *= 1.1
-                top *= 1.06
+                w *= 1.12
+                top *= 1.07
         out.append((y, w, top, bot))
     return out
 
@@ -139,32 +159,92 @@ def catmull(points, t):
             for a, b, c, d in zip(p0, p1, p2, p3)]
 
 
+def mix(a, b, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
 # Angles round a section (0 on top, going toward +X): even steps, with two close together along
 # each side of the mouth so it reads as a thin line when shut and opens up as the jaw drops.
-MOUTH_A = 1.86
-ANGLES = sorted({round(2 * math.pi * k / 22, 4) for k in range(22)} - {round(2 * math.pi * k / 22, 4) for k in (6, 16)}
-                | {MOUTH_A - 0.05, MOUTH_A + 0.05, 2 * math.pi - MOUTH_A - 0.05, 2 * math.pi - MOUTH_A + 0.05})
+MOUTH_A = 1.9
+SIDES = 36
+ANGLES = sorted({round(2 * math.pi * k / SIDES, 4) for k in range(SIDES)}
+                - {round(2 * math.pi * k / SIDES, 4) for k in (11, 25)}
+                | {MOUTH_A - 0.04, MOUTH_A + 0.04, 2 * math.pi - MOUTH_A - 0.04, 2 * math.pi - MOUTH_A + 0.04})
 
 
-def build_body(mb, kind, L, seed):
+class Coat:
+    """Paints a sea lion: countershaded, mottled, dark round the eyes and on the nose."""
+
+    def __init__(self, kind, coat, seed, secs):
+        self.kind = kind
+        self.c = {k: srgb(v) if v else None for k, v in coat.items()}
+        self.noise = noise3(seed + 11)
+        self.fine = noise3(seed + 23)
+        self.secs = secs
+        self.eyes = []
+
+    def body(self, p, y, ca):
+        """Colour of the coat at point p (body lengths), y along, ca = cos of the angle round from the top."""
+        c = self.c
+        n = self.noise(p, 0.06)
+        f = self.fine(p, 0.012)
+        # Top to belly: the back darker, the flanks golden, the belly pale; the line wanders.
+        down = (1 - ca) / 2 + 0.08 * n
+        col = mix(c['back'], c['flank'], smooth(0.12, 0.42, down))
+        col = mix(col, c['belly'], smooth(0.58, 0.8, down))
+        # Throat and chest paler, the muzzle paler again.
+        throat = smooth(-0.12, -0.32, y) * smooth(0.3, 0.8, down)
+        col = mix(col, c['throat'], throat)
+        if y < -0.38:
+            col = mix(col, c['muzzle'], smooth(-0.42, -0.46, y) * smooth(-0.6, 0.3, -ca))
+        if c['crown'] is not None:
+            # A bull's crest goes paler with age.
+            col = mix(col, c['crown'], 0.55 * math.exp(-((y + 0.39) / 0.04) ** 2) * smooth(0.2, 0.7, ca))
+        # Eye rings: the skin round each eye is dark and bare-looking.
+        for e, r in self.eyes:
+            d = (p - e).length / r
+            col = mix(col, c['dark'], 0.85 * smooth(1.55, 1.1, d))
+        # The nose pad.
+        col = mix(col, c['dark'], smooth(-0.481, -0.489, y) * smooth(-0.5, 0.2, ca))
+        # Mottling and grain.
+        k = 1 + 0.07 * n + 0.05 * f
+        return tuple(max(0.0, x * k) for x in col)
+
+
+def build_body(mb, kind, L, seed, coat):
     secs = sections(kind)
     noise = noise3(seed)
-    rnd = random.Random(seed)
-    n = 56
+    n = 92
     rings, ys = [], []
+    data = [list(s) for s in secs]
     for i in range(n + 1):
-        y, w, top, bot = catmull([list(s) for s in secs], i / n)
+        y, w, top, bot = catmull(data, i / n)
         ys.append(y)
         cz, h = (top + bot) / 2, (top - bot) / 2
+        trunk = smooth(-0.3, -0.2, y) * smooth(0.4, 0.3, y)
         ring = []
         for a in ANGLES:
             c, s = math.cos(a), math.sin(a)
-            # Rounded-off box: fuller flanks, a flatter belly that rests on the ground.
-            sx = math.copysign(abs(s) ** 0.85, s)
-            p = Vector((w * sx, y, cz + h * c * (1.0 if c > 0 else 0.9)))
-            # Uneven: a lumpy, living outline, and folds of skin round the neck (deep on a bull).
-            fold = (0.05 if kind == 'Bull' else 0.018) * math.exp(-((y + 0.3) / 0.07) ** 2) * math.sin(y * 260 + 1.3) * (c > -0.4)
-            k = 1 + 0.03 * noise(p, 0.05) + fold
+            # Rounded-off box: full flanks; lying, the trunk's belly spreads flat on the sand.
+            sx = math.copysign(abs(s) ** (0.85 - 0.1 * trunk * (c < 0)), s)
+            sz = c if c > 0 else -(abs(c) ** (1 + 0.6 * trunk)) * 0.92
+            p = Vector((w * sx, y, cz + h * sz))
+            # The shoulder blades and the hips show through the coat; folds of skin round the neck
+            # (deep on a bull); the lumpy, living outline.
+            blade = 0.035 * math.exp(-((y + 0.15) / 0.045) ** 2) * math.exp(-((abs(s) - 0.55) / 0.25) ** 2) * (c > 0)
+            hip = 0.03 * math.exp(-((y - 0.25) / 0.04) ** 2) * math.exp(-((abs(s) - 0.7) / 0.25) ** 2) * (c > -0.2)
+            # Neck folds: irregular creases round the throat and the sides, not the nape.
+            wob = noise(Vector((p.x * 3, y, p.z * 3)), 0.03)
+            folds = (0.04 if kind == 'Bull' else 0.01) * math.exp(-((y + 0.29) / 0.075) ** 2) * (0.6 + 0.4 * wob) * math.sin(y * 210 + 2.5 * wob + 1.3) * smooth(0.6, -0.2, c)
+            # Swollen whisker pads either side of the muzzle, above the mouth.
+            pad = 0.16 * math.exp(-((y + 0.475) / 0.014) ** 2) * math.exp(-((abs(a - math.pi) - (math.pi - MOUTH_A) - 0.45) / 0.3) ** 2)
+            k = 1 + 0.022 * noise(p, 0.05) + folds + blade + hip + pad
             p = Vector((p.x * k, y, cz + (p.z - cz) * k))
             if y > -0.25:
                 p.z = max(p.z, 0.004)
@@ -175,29 +255,16 @@ def build_body(mb, kind, L, seed):
                 j = min(1.0, (-0.4 - y) / 0.03)
                 along = {b: v * (1 - j) for b, v in along.items()}
                 along['jaw'] = along.get('jaw', 0) + j
-            ring.append(mb.vert(p * L, along))
+            col = coat.body(p, y, c)
+            if y < -0.442 and (abs(a - MOUTH_A) < 0.041 or abs(a - (2 * math.pi - MOUTH_A)) < 0.041):
+                col = coat.c['dark']
+            ring.append(mb.vert(p * L, along, col))
         rings.append(ring)
-
-    def mat(i, k):
-        y = ys[i]
-        a = (ANGLES[k] + ANGLES[(k + 1) % len(ANGLES)]) / 2 if k + 1 < len(ANGLES) else (ANGLES[k] + 2 * math.pi) / 2
-        c = math.cos(a)
-        mid = Vector((math.sin(a) * 0.1, y, c * 0.1))
-        if y < -0.498:
-            return 'Nose'
-        if y < -0.415 and (abs(a - MOUTH_A) < 0.051 or abs(a - (2 * math.pi - MOUTH_A)) < 0.051):
-            return 'Mouth'
-        if y < -0.445 and c < 0.75:
-            return 'Muzzle'
-        patch = 0.22 * noise(mid, 0.12)
-        if c + patch < -0.45:
-            return 'Belly'
-        if c + patch > 0.72 and y > -0.38:
-            return 'Back'
-        return 'Coat'
     start = mb.mark()
-    mb.loft(rings, mat, cap_start=(Vector((0, ys[0] - 0.003, secs[0][2] - 0.004)) * L, {'head': 1.0}),
+    mb.loft(rings, lambda i, k: 'Coat', cap_start=(Vector((0, ys[0] - 0.003, secs[0][2] - 0.004)) * L, {'head': 1.0}),
             cap_end=(Vector((0, ys[-1] + 0.004, secs[-1][3] + 0.006)) * L, {'hips': 1.0}))
+    mb.colours[-1] = coat.c['back']
+    mb.colours[-2] = coat.c['dark']
     mb.outward(start)
     return secs
 
@@ -205,44 +272,70 @@ def build_body(mb, kind, L, seed):
 def section_at(secs, y):
     """The body section (y, half width, top, bottom) at y, on the same curve the body is lofted along."""
     lo, hi = 0.0, 1.0
+    data = [list(s) for s in secs]
     for _ in range(40):
         t = (lo + hi) / 2
-        if catmull([list(s) for s in secs], t)[0] < y:
+        if catmull(data, t)[0] < y:
             lo = t
         else:
             hi = t
-    return catmull([list(s) for s in secs], lo)
+    return catmull(data, lo)
 
 
-def build_face(mb, kind, L, secs):
-    head = {'head': 1.0}
-    # Where the head's side is at the eyes.
-    ey = -0.423 if kind != 'Pup' else -0.43
+def eye_at(kind, secs):
+    ey = -0.428 if kind != 'Pup' else -0.432
     _, w, top, bot = section_at(secs, ey)
-    r = 0.019 if kind == 'Pup' else 0.0155
+    return ey, w, top, bot
+
+
+def build_face(mb, kind, L, secs, coat):
+    head = {'head': 1.0}
+    ey, w, top, bot = eye_at(kind, secs)
+    r = 0.0165 if kind == 'Pup' else 0.0135
+    black, shine = srgb('#0a0807'), srgb('#f4f1ea')
     for s in (1, -1):
-        # Big dark eyes, set well forward and up, bulging a little.
-        c = Vector((s * w * 0.8, ey, bot + (top - bot) * 0.66))
-        out = Vector((s * 0.85, -0.45, 0.28)).normalized()
+        # Big dark eyes, set forward and up, bulging a little, with a wet highlight.
+        c = Vector((s * w * 0.66, ey, bot + (top - bot) * 0.63))
+        out = Vector((s * 0.82, -0.5, 0.28)).normalized()
         side = out.cross(Vector((0, 0, 1))).normalized()
         up = side.cross(out).normalized()
-        mb.ellipsoid(c * L, (r * 1.2 * L, r * L, r * 0.75 * L), head, 'Eye', rings=5, sides=8, axes=(side, up, out))
-        mb.ellipsoid((c + out * r * 0.62 + up * r * 0.35 + side * r * 0.25 * s) * L, (r * 0.22 * L,) * 3, head, 'Shine', rings=3, sides=5)
+        mb.paint = lambda p: black
+        mb.ellipsoid(c * L, (r * 1.2 * L, r * 0.95 * L, r * 0.9 * L), head, 'Coat', rings=6, sides=10, axes=(side, up, out))
+        mb.paint = lambda p: shine
+        mb.ellipsoid((c + out * r * 0.78 + up * r * 0.38 + side * r * 0.3 * s) * L, (r * 0.2 * L,) * 3, head, 'Coat', rings=3, sides=5)
+        mb.paint = None
         # Ears: tiny rolled flaps behind the eyes, angled back and down.
-        _, ew, etop, ebot = section_at(secs, -0.372)
-        e0 = Vector((s * ew * 0.82, -0.372, etop - 0.3 * (etop - ebot)))
-        e1 = e0 + Vector((s * 0.012, 0.022, -0.012))
-        mb.paddle([e0 * L, (e0 + (e1 - e0) * 0.5) * L, e1 * L], [0.0055 * L, 0.0045 * L, 0.0015 * L], [0.004 * L, 0.0035 * L, 0.001 * L],
-                  lambda t: head, 'Back', Vector((s, 0, 0.3)).normalized(), sides=6)
-        # Nostrils: two dark slits on the tip of the nose.
-        _, nw, ntop, nbot = section_at(secs, -0.502)
-        mb.ellipsoid(Vector((s * 0.006, -0.503, ntop - 0.006)) * L, (0.004 * L, 0.003 * L, 0.0022 * L), head, 'Nose', rings=3, sides=6)
-        # Whisker pads: a row of pale bumps along each side of the muzzle.
-        for k in range(3):
-            y = -0.488 + 0.012 * k
+        _, ew, etop, ebot = section_at(secs, -0.374)
+        e0 = Vector((s * ew * 0.86, -0.374, etop - 0.28 * (etop - ebot)))
+        e1 = e0 + Vector((s * 0.01, 0.024, -0.014))
+        ear = mix(coat.body(e0, -0.374, 0.3), coat.c['dark'], 0.35)
+        mb.paint = lambda p, ear=ear: ear
+        mb.paddle([e0 * L, (e0 + (e1 - e0) * 0.45) * L, e1 * L], [0.0058 * L, 0.005 * L, 0.0016 * L], [0.0042 * L, 0.0036 * L, 0.001 * L],
+                  lambda t: head, 'Coat', Vector((s, 0, 0.3)).normalized(), sides=6)
+        mb.paint = None
+        # Nostrils: two dark slits on the tip of the nose, flared up and out.
+        _, nw, ntop, nbot = section_at(secs, -0.489)
+        mb.paint = lambda p: black
+        mb.ellipsoid(Vector((s * 0.0058, -0.4915, ntop - 0.0045)) * L, (0.0036 * L, 0.0018 * L, 0.0019 * L), head, 'Coat', rings=3, sides=6)
+        mb.paint = None
+        whisker = srgb('#e8e0cc')
+        mb.paint = lambda p: whisker
+        rnd = random.Random(31 + (s > 0))
+        long = 1.0 if kind != 'Pup' else 0.75
+        for k in range(7):
+            y = -0.481 + 0.0042 * k + rnd.uniform(-0.001, 0.001)
             _, pw, ptop, pbot = section_at(secs, y)
-            p = Vector((s * pw * 0.88, y, pbot + 0.35 * (ptop - pbot)))
-            mb.ellipsoid(p * L, (0.006 * L, 0.006 * L, 0.0045 * L), head, 'Muzzle', rings=3, sides=6)
+            root = Vector((s * pw * 0.95, y, pbot + (0.22 + 0.05 * (k % 3)) * (ptop - pbot)))
+            ln = (0.05 + 0.03 * math.sin(k * 1.7) ** 2) * long
+            d0 = Vector((s * 0.8, 0.45 + 0.05 * k, -0.25 - 0.06 * (k % 3))).normalized()
+            pts = [root]
+            d = d0.copy()
+            for j in range(4):
+                d = (d + Vector((0, 0.12, -0.05))).normalized()
+                pts.append(pts[-1] + d * ln / 4)
+            mb.paddle([p * L for p in pts], [0.0011 * L, 0.0008 * L, 0.0006 * L, 0.0004 * L, 0.0002 * L],
+                      [0.0011 * L, 0.0008 * L, 0.0006 * L, 0.0004 * L, 0.0002 * L], lambda t: head, 'Coat', Vector((0, 0, 1)), sides=4)
+        mb.paint = None
 
 
 def flipper_weights(names):
@@ -252,51 +345,111 @@ def flipper_weights(names):
     return f
 
 
-def build_flippers(mb, kind, L):
+def build_flippers(mb, kind, L, coat):
     up = Vector((0, 0, 1))
+    skin_c = coat.c['skin']
+    fur = coat.c['flank']
+    noise = coat.fine
     for s, side in ((1, 'L'), (-1, 'R')):
         sh, el = (Vector(p) for p in JOINTS['arm_' + side])
         wr = Vector(JOINTS['fore_' + side][1])
         tip = Vector(JOINTS['hand_' + side][1])
-        blade = tip - wr
-        # The fore-flipper: thick and fleshy where it leaves the body, then a long naked blade,
-        # broadest past the wrist, its leading edge thick, rounding off to the tip.
-        path = [sh, sh + (el - sh) * 0.6, el, el + (wr - el) * 0.5, wr, wr + blade * 0.3, wr + blade * 0.6, wr + blade * 0.85, tip]
-        widths = [0.032, 0.034, 0.033, 0.034, 0.037, 0.042, 0.039, 0.03, 0.012]
-        thick = [0.03, 0.026, 0.02, 0.014, 0.01, 0.007, 0.005, 0.004, 0.002]
-        if kind == 'Pup':
-            widths = [w * 1.1 for w in widths]
-        mb.paddle([p * L for p in path], [w * L for w in widths], [t * L for t in thick], flipper_weights(('arm_' + side, 'fore_' + side, 'hand_' + side)),
-                  'Flipper', up, sides=10)
-        # Hind flipper: out of the rump, a fan with the toe tips scalloped.
+        # The arm, furred down to the wrist: thick where it leaves the chest.
+        mb.paint = lambda p: mix(fur, coat.c['back'], 0.3)
+        path = [sh, sh + (el - sh) * 0.6, el, el + (wr - el) * 0.5, wr + (tip - wr) * 0.04]
+        mb.paddle([p * L for p in path], [w * L for w in (0.046, 0.044, 0.04, 0.036, 0.034)], [t * L for t in (0.04, 0.034, 0.026, 0.018, 0.012)],
+                  lambda t, side=side: blend(t, [(0.0, 'arm_' + side), (0.4, 'arm_' + side), (0.6, 'fore_' + side)]), 'Coat', up, sides=10)
+        mb.paint = None
+        # The blade: a broad leathery paddle, thick along its leading edge, the digits as ridges,
+        # the leading (first) digit the longest, so the tip sits forward of the middle.
+        along = tip - wr
+        length = along.length
+        across = up.cross(along).normalized()
+        lead = -1 if across.y > 0 else 1  # which end of v is the leading (forward) edge
+
+        def blade_len(v, lead=lead):
+            e = (1 - lead * v) / 2  # 0 at the leading edge, 1 at the trailing
+            return length * (1 - 0.3 * e ** 1.4)
+
+        def blade_w(u):
+            return 0.058 + 0.036 * math.sin(math.pi * min(1.0, u * 1.35)) ** 0.8 - 0.05 * smooth(0.6, 1.0, u)
+
+        def blade_t(u, v, lead=lead):
+            e = (1 - lead * v) / 2
+            edge = math.sqrt(max(0.0, 1 - abs(v) ** 6))
+            ridge = 0.0015 * max(0.0, math.cos(v * math.pi * 2.5)) * (1 - u)
+            return ((0.017 * (1 - u) ** 1.4 + 0.0024) * (1.25 - 0.55 * e) + ridge) * edge
+
+        def blade_bow(u, v):
+            return -0.006 * u * u + 0.004 * (1 - u) * (1 - v * v)
+
+        def blade_col(u, v, top):
+            col = skin_c if top else mix(skin_c, srgb('#4a4039'), 0.35)
+            col = mix(fur, col, smooth(0.0, 0.12, u))
+            k = 1 + 0.12 * noise(Vector((u * 3, v, s)), 0.15)
+            return tuple(x * k for x in col)
+        mb.slab(wr * L, along, across, up, lambda v: blade_len(v) * L, lambda u: blade_w(u) * L, lambda u, v: blade_t(u, v) * L,
+                lambda t, side=side: blend(t, [(0.0, 'fore_' + side), (0.08, 'hand_' + side)]), 'Coat', nu=14, nv=8,
+                bow=lambda u, v: blade_bow(u, v) * L, colour=blade_col)
+
+        # Hind flipper: out of the rump, a fan of five long toes, the outer ones longest, each
+        # past a small nail to a flap of skin, so the end is scalloped.
         a0, a1 = (Vector(p) for p in JOINTS['thigh_' + side])
         b1 = Vector(JOINTS['foot_' + side][1])
+        mb.paint = lambda p: mix(fur, coat.c['back'], 0.4)
+        mb.paddle([a0 * L, a1 * L, (a1 + (b1 - a1) * 0.06) * L], [0.026 * L, 0.022 * L, 0.02 * L], [0.022 * L, 0.014 * L, 0.01 * L],
+                  lambda t, side=side: blend(t, [(0.0, 'thigh_' + side), (0.6, 'thigh_' + side), (1.0, 'foot_' + side)]), 'Coat', up, sides=10)
+        mb.paint = None
         foot = b1 - a1
-        path = [a0, a1, a1 + foot * 0.3, a1 + foot * 0.6, a1 + foot * 0.85, b1]
-        widths = [0.024, 0.02, 0.024, 0.034, 0.044, 0.046]
-        thick = [0.02, 0.012, 0.006, 0.004, 0.003, 0.002]
-        mb.paddle([p * L for p in path], [w * L for w in widths], [t * L for t in thick],
-                  lambda t, side=side: blend(t, [(0.0, 'thigh_' + side), (0.25, 'thigh_' + side), (0.4, 'foot_' + side)]), 'Flipper', up, sides=10)
-        across = foot.cross(up).normalized()
-        for k in range(5):
-            u = (k - 2) / 2
-            p = b1 + across * (u * 0.038) - foot.normalized() * (0.004 + 0.006 * (1 - u * u))
-            mb.ellipsoid(p * L, (0.008 * L, 0.012 * L, 0.0025 * L), {'foot_' + side: 1.0}, 'Flipper', rings=3, sides=6,
-                         axes=(across, foot.normalized(), up))
+        flen = foot.length
+        facross = up.cross(foot).normalized()
+        toes = [-0.8, -0.4, 0.0, 0.4, 0.8]
+
+        def foot_len(v):
+            lobes = max(math.exp(-((v - t) / 0.13) ** 2) for t in toes)
+            return flen * (0.86 + 0.07 * lobes + 0.07 * abs(v) ** 1.5)
+
+        def foot_w(u):
+            return 0.03 + 0.055 * smooth(0.0, 0.85, u) ** 0.8
+
+        def foot_t(u, v):
+            ridge = 0.0012 * max(0.0, math.cos((v - 0.0) * math.pi * 2.5)) * (1 - u) * (abs(v) < 0.95)
+            return (0.011 * (1 - u) ** 1.3 + 0.0018 + ridge) * math.sqrt(max(0.0, 1 - abs(v) ** 8))
+
+        def foot_col(u, v, top):
+            col = mix(fur, skin_c, smooth(0.0, 0.1, u))
+            k = 1 + 0.1 * noise(Vector((u * 3, v, s + 3)), 0.15)
+            return tuple(x * k for x in col)
+        mb.slab(a1 * L, foot, facross, up, lambda v: foot_len(v) * L, lambda u: foot_w(u) * L, lambda u, v: foot_t(u, v) * L,
+                lambda t, side=side: {'foot_' + side: 1.0}, 'Coat', nu=12, nv=10, bow=lambda u, v: (0.004 * u * (1 - u) - 0.002 * u) * L,
+                colour=foot_col)
+        # Nails on the three middle toes, about two-thirds of the way out.
+        nail = srgb('#8c8172')
+        mb.paint = lambda p: nail
+        fdir = foot.normalized()
+        for t in toes[1:4]:
+            p = a1 + fdir * (flen * 0.66) + facross * (t * foot_w(0.66) / 2) + up * (foot_t(0.66, t) / 2)
+            mb.ellipsoid(p * L, (0.0028 * L, 0.0045 * L, 0.0012 * L), {'foot_' + side: 1.0}, 'Coat', rings=3, sides=6,
+                         axes=(facross, fdir, up))
+        mb.paint = None
 
 
 def build(kind):
     v = VARIANTS[kind]
     L = v['length']
-    colours = {k: srgb(c) for k, c in v['colours'].items()}
-    mats = flat_materials({k: c for k, c in colours.items()}, 0.75)
+    mats = flat_materials({'Coat': (1.0, 1.0, 1.0)}, 0.75)
     for m in mats.values():
         m.name = f'{kind}{m.name}'
     rig = free_rig('SeaLion' + kind, {b: (Vector(h) * L, Vector(t) * L) for b, (h, t) in JOINTS.items()})
     mb = Builder()
-    secs = build_body(mb, kind, L, v['seed'])
-    build_face(mb, kind, L, secs)
-    build_flippers(mb, kind, L)
+    secs = sections(kind)
+    coat = Coat(kind, v['coat'], v['seed'], secs)
+    ey, w, top, bot = eye_at(kind, secs)
+    r = 0.0165 if kind == 'Pup' else 0.0135
+    coat.eyes = [(Vector((s * w * 0.8, ey, bot + (top - bot) * 0.63)), r) for s in (1, -1)]
+    build_body(mb, kind, L, v['seed'], coat)
+    build_face(mb, kind, L, secs, coat)
+    build_flippers(mb, kind, L, coat)
     skin('SeaLion' + kind, rig, mb, mats)
     rig['length'] = L
     rig['height'] = max(s[2] for s in secs) * L
