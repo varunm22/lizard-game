@@ -21,7 +21,7 @@ What makes it read as this species rather than a generic seal:
   longest, each running past a small nail to a flap of skin, so the end is scalloped.
 - Cows: sleek, golden-tan when dry, darker and greyer down the back, pale cream on the throat,
   chest and belly, the muzzle paler again; the coat lightly mottled. Bulls: half again as long,
-  dark chocolate, a massive folded neck and chest and the raised forehead (sagittal crest) of a
+  dark chocolate, a massive folded neck and chest and the slightly raised forehead (sagittal crest) of a
   breeding male, often a paler crown. Pups: small and chubby, dark brown-black, with a big round
   head, a short muzzle and huge eyes.
 
@@ -116,14 +116,15 @@ def sections(kind):
     out = []
     for y, w, top, bot in COW:
         if kind == 'Bull':
-            # A massive neck and chest, the forehead raised in a crest, a broader muzzle.
+            # A massive neck and chest, the forehead a little raised in a low crest that runs back into
+            # the neck (a Galapagos bull's is slight next to a Californian one's), a broader muzzle.
             neck = math.exp(-((y + 0.27) / 0.12) ** 2)
             chest = math.exp(-((y + 0.16) / 0.1) ** 2)
             w *= 1 + 0.5 * neck + 0.12 * chest
             top += 0.03 * neck + 0.012 * chest
             bot -= 0.045 * neck * (y < -0.22)
-            crest = math.exp(-((y + 0.40) / 0.028) ** 2)
-            top += 0.034 * crest
+            crest = math.exp(-((y + 0.385) / (0.04 if y < -0.385 else 0.07)) ** 2)
+            top += 0.006 * crest
             if y < -0.44:
                 w *= 1.15
             if y > 0.0:
@@ -204,7 +205,7 @@ class Coat:
             col = mix(col, c['muzzle'], smooth(-0.42, -0.46, y) * smooth(-0.6, 0.3, -ca))
         if c['crown'] is not None:
             # A bull's crest goes paler with age.
-            col = mix(col, c['crown'], math.exp(-((y + 0.395) / 0.03) ** 2) * smooth(0.2, 0.7, ca))
+            col = mix(col, c['crown'], 0.55 * math.exp(-((y + 0.39) / 0.04) ** 2) * smooth(0.2, 0.7, ca))
         # Eye rings: the skin round each eye is dark and bare-looking.
         for e, r in self.eyes:
             d = (p - e).length / r
