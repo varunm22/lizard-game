@@ -360,7 +360,9 @@ export class LookSwitch {
   /** The button: the look showing and its frame rate here, so the two can be compared on this machine. */
   private label() {
     const name = this.look === 'real' ? 'realistic' : 'cel';
-    this.button.textContent = `Look: ${name} (V)${this.fps ? ` · ${this.fps} fps` : ''}`;
+    // (Not in tests, where frames are drawn one at a time on demand.)
+    const fps = this.fps && !new URLSearchParams(location.search).has('test') ? ` · ${this.fps} fps` : '';
+    this.button.textContent = `Look: ${name} (V)${fps}`;
   }
 
   /** Draw the frame in the current look. `time` drives the water's wash and the caustics. */
