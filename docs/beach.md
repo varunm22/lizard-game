@@ -97,7 +97,9 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   (`chase`, `CHASE_STRIDE` 0.85 of the lizard's: luring him is easy) until it's `CHASE_LOSE` ahead,
   takes to the water or `CHASE_TIME` passes. Once the lizard doubles back nearer his rock than he is,
   he races home (`RACE_STRIDE` 1.4, user's ask 2026-12-21: running back past him used to win it),
-  and up on his top beside it he leans in and shoulders it off. Any male off his top with the lizard up
+  and up on his top beside it he leans in and shoulders it off. With the lizard up on his rock, a male
+  holding it, coming back to it or chasing drops that and fights (`warn`, no chase while it's up
+  there; user report 2026-12-21: coming back he used to walk round it for the middle). Any male off his top with the lizard up
   on it goes straight at it (not round it for the middle; the old male at a race), and one up against
   it on his rock's flank (`pressing`, `PRESS_GAP`; not the young male) stops its count like one on top. So the old rock is won by leading
   him down onto the bull's sand:

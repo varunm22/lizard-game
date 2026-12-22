@@ -608,6 +608,13 @@ export class Rivals {
     const atLizard = Math.atan2(pf.x - npc.feet.x, pf.z - npc.feet.z);
     // His full pace, but for the old male's long stride chasing or racing back (below).
     npc.body.speedScale = 1;
+    // The lizard up on his rock, whatever he was doing (holding it, coming back, chasing): he fights
+    // it for it (`fight` goes straight at it), never just walking round it for the middle.
+    if (free && (r.state === 'hold' || r.state === 'return' || r.state === 'chase') && this.onRock(r.rock, pf) && r.tumble <= 0) {
+      if (r.state === 'return' && this.owner[r.rock] === 'player') r.challenging = true;
+      npc.input.run = false;
+      this.warn(r);
+    }
     switch (r.state) {
       case 'hold':
         if (npc.steer(rock.x, rock.z, 0.4) < 0.05) npc.face(rock.yaw + 0.4 * Math.sin(r.timer * 0.2), dt);
@@ -630,7 +637,7 @@ export class Rivals {
           r.answered = false;
         }
         // The old male won't back down or stand for it: after a display he comes off his rock and chases the lizard off.
-        if (r.chaser && free && r.sinceDisplay >= DISPLAY_TIME && r.sinceDisplay < DISPLAY_GAP) {
+        if (r.chaser && free && !fighting && r.sinceDisplay >= DISPLAY_TIME && r.sinceDisplay < DISPLAY_GAP) {
           r.state = 'chase';
           r.timer = 0;
           this.onEvent?.('chase', r.rock);
