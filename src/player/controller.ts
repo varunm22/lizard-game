@@ -4,7 +4,7 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS } from '../world/terrain';
+import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS, IGUANA_GROUP, RIVAL_GROUP } from '../world/terrain';
 import { riderOf } from './ride';
 
 /**
@@ -76,6 +76,8 @@ const JAM_MOVE = 1e-4;
 const JAM_SHARE = 0.5;
 const JAM_TOI = 1e-3;
 const JAM_LIFTS = [0, 5e-4];
+/** Lifts tried when stopped dead against the ground and something else at once (see `step`). */
+const WEDGE_LIFTS = [5e-4, 2e-3];
 /**
  * Held up by an animal (a snake's coil, a tail across the way: thin rounded parts the controller
  * can't step onto, walkable or not), it clambers over: lifted by up to most of a body's thickness, a
@@ -153,6 +155,10 @@ export class PlayerController {
    * what got through would never build up enough speed to glide up and out.
    */
   private swim = new THREE.Vector3();
+  /** Scratch: where a turn refused nose-on tries again from, a touch further back. */
+  private backoff = new THREE.Vector3();
+  /** Scratch: the rise that frees a swimmer wedged in a crease of the bed. */
+  private unwedge = new THREE.Vector3();
   private desired = new THREE.Vector3();
   /** Movement handed over by whatever the lizard stands on (the tortoise's shell), applied next step. */
   private carried = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -366,6 +372,18 @@ export class PlayerController {
           moved = this.kcc.computedMovement();
           if (!this.jammed(moved)) break;
         }
+      } else if (Math.hypot(moved.x, moved.z) < JAM_MOVE && this.kcc.numComputedCollisions() > 1 && !this.touchingAnimal()) {
+        // Wedged dead between the ground and something beside it (a cactus trunk, a rock's foot), the
+        // controller can refuse even a move along or away from it. A lift off the ground frees it; one
+        // that still gets nowhere (a wall head on) is dropped. Against an animal (iguanas included) it pushes instead (`noteBlockers`).
+        const first = { x: moved.x, y: moved.y, z: moved.z };
+        let freed = false;
+        for (const lift of WEDGE_LIFTS) {
+          this.kcc.computeColliderMovement(this.collider, { x: this.desired.x, y: Math.max(this.desired.y, lift), z: this.desired.z }, undefined, this.moveGroups, pass);
+          moved = this.kcc.computedMovement();
+          if ((freed = !this.stalled(moved))) break;
+        }
+        if (!freed) Object.assign(moved, first);
       }
     }
     this.noteBlockers();
@@ -464,6 +482,15 @@ export class PlayerController {
     return true;
   }
 
+  /** The last move met an animal's body. */
+  private touchingAnimal(): boolean {
+    for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
+      const member = (this.kcc.computedCollision(i)?.collider?.collisionGroups() ?? 0xffff0000) >>> 16;
+      if (member !== 0xffff && member & (ANIMAL_GROUP | IGUANA_GROUP | RIVAL_GROUP)) return true;
+    }
+    return false;
+  }
+
   /** Remember what the last move ran into side-on (not stood on), for whoever wants to push it. */
   private noteBlockers() {
     for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
@@ -515,9 +542,9 @@ export class PlayerController {
     this.bodyTurning = false;
     if (input !== 0 && allowed) {
       const yaw = wrapAngle(this.yaw - input * M.turnRate * dt);
-      const overlaps = (at: number) =>
+      const overlaps = (at: number, from: THREE.Vector3 = this.position) =>
         this.world.intersectionWithShape(
-          this.position,
+          from,
           this.bodyRotation(at),
           this.collider.shape,
           undefined,
@@ -529,6 +556,16 @@ export class PlayerController {
       if (!overlaps(yaw) || overlaps(this.yaw)) {
         this.yaw = yaw;
         this.bodyTurning = true;
+      } else {
+        // Nose up against something (another iguana, a rock), the snout's swing is what's refused:
+        // shuffle back a touch as it turns, as a lizard does, rather than stand stuck facing it.
+        this.backoff.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(M.turnBackoff * dt).add(this.position);
+        if (!overlaps(yaw, this.backoff)) {
+          this.position.copy(this.backoff);
+          this.body.setNextKinematicTranslation(this.position);
+          this.yaw = yaw;
+          this.bodyTurning = true;
+        }
       }
     }
     this.body.setNextKinematicRotation(this.bodyRotation(this.yaw));
@@ -580,9 +617,37 @@ export class PlayerController {
       this.vy = Math.min(this.vy, 0);
     }
     this.kcc.computeColliderMovement(this.collider, this.desired);
-    const moved = this.kcc.computedMovement();
+    let moved = this.kcc.computedMovement();
+    let groundedNow = this.kcc.computedGrounded();
+    // Sinking onto a steep bed, one end of the level body can slip under the heightfield, which has
+    // no inside: from there the controller refuses every move, so a swimmer pushing on stays wedged
+    // for good. Lift it back out so both ends clear the bed.
+    if (forward !== 0 && Math.hypot(moved.x, moved.z) < Math.hypot(this.desired.x, this.desired.z) * 0.05 && Math.abs(moved.y) < 1e-6) {
+      const centre = this.position.y + centreAboveFeet();
+      let lift = 0;
+      for (const end of [-M.bodyHalfLength, M.bodyHalfLength]) {
+        const bed = groundHeight(this.position.x + fx * end, this.position.z + fz * end);
+        if (bed !== null) lift = Math.max(lift, bed + M.bodyRadius + M.skin - centre);
+      }
+      if (lift > 0) {
+        this.position.y += lift;
+        this.vy = 0;
+        groundedNow = false;
+      } else if (ceiling > 0) {
+        // Or wedged in a crease of the bed, two faces refusing the stroke: rise straight off it.
+        this.unwedge.set(0, Math.min(ceiling, M.sinkSpeed * dt), 0);
+        this.kcc.computeColliderMovement(this.collider, this.unwedge);
+        const up = this.kcc.computedMovement();
+        if (up.y > 1e-6) {
+          moved = up;
+          this.desired.copy(this.unwedge);
+          this.vy = 0;
+          groundedNow = false;
+        }
+      }
+    }
     // Rapier counts ground a centimetre or two below as grounded; drifting down freely isn't.
-    this.grounded = this.kcc.computedGrounded() && this.desired.y <= 0 && moved.y > this.desired.y + 1e-5;
+    this.grounded = groundedNow && this.desired.y <= 0 && moved.y > this.desired.y + 1e-5;
     // Gliding down the bed, the controller can carry the body further than asked. Never move
     // sideways faster than the stroke.
     const sideways = Math.hypot(moved.x, moved.z);

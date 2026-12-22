@@ -125,7 +125,8 @@ seen from above, within 6 cm up or down; a sinking swimmer passes under, so tilt
 where it stands (`RIDER_WEIGHT`), and rides it by following its pose (`player.carry`).
 
 It starts `aground`: a fixed body at `LOG_START`, its keel root stuck in the mud at the pool's west
-rim. Shoved for `WORK_LOOSE` (0.4 s) in all it turns dynamic and floats (`onAfloat`); the drain then
+rim. Until the wrack is cleared (`canLoosen`) the dammed pool is too still to float it: shoves don't
+count, only add to `heldShoves`, and past 0.6 s of them the objective hint points to the dam. Shoved for `WORK_LOOSE` (0.4 s) in all it turns dynamic and floats (`onAfloat`); the drain then
 carries it to the creek. Touching a racked wrack piece's upper half (`Wrack.hooks`), it hooks on: a
 ball joint at that point, so the current swings it round on it. Still for 1.2 s with its main limb's
 ends within 0.35 of the west bank and of the lava face (`acrossChannel`, `eastEdge`), it's `jammed`:
@@ -148,7 +149,7 @@ Each piece has a `hold` (1 to 0). It gives way only to hard knocks (the user's a
   (2.4) per m/s over 0.05, so a fast swim (0.24) takes about 0.45 and a slow one under 0.25.
 - Pressing on it: `GRIND` (0.04) a second.
 - A landing on it from at least 0.1 s in the air (`MIN_AIR`), on top or through into the water
-  within `ON_TANGLE` of its cell: `STOMP` (0.7) per m/s of fall over 0.2, and it's pressed down
+  within `ON_TANGLE` of its cell: `STOMP` (1) per m/s of fall over 0.2, and it's pressed down
   (`dip`).
 - Each knock passes `NEIGHBOUR` (0.15) of itself to the pieces either side, so wear stays where
   the lizard works and the dam doesn't go all at once.
@@ -156,9 +157,9 @@ Each piece has a `hold` (1 to 0). It gives way only to hard knocks (the user's a
 Knocks set pieces rocking on their feet (a damped spring, `shake`), and a landing shudders the whole
 heap. Loosening, a piece sags: it leans over further and settles. At hold 0 it topples out over
 `FALL_TIME` (0.7 s), the way it was knocked but borne east by the creek, tugging `LOOSEN` (0.1) off
-its neighbours. Once `SLACK_AT` (4) are out, the rest slacken once (`SLACKEN`, 0.15 off each, with
+its neighbours. Once `SLACK_AT` (4) are out, the rest slacken once (`SLACKEN`, 0.08 off each, with
 a shudder) but each still has to be knocked out (the user's ask, 2026-11-19: not all flowing out
-after four). In play that's about 15 fast rams, fewer with landings mixed in. `CREEK_FLOW.open` is the share out (`onCleared` once all of
+after four). A ram takes `RAM` (5) times its speed (a fast swim a third to half a piece, a slow one under a fifth), a landing `STOMP` (1). In play that's about 8 fast rams, fewer with landings mixed in. `CREEK_FLOW.open` is the share out (`onCleared` once all of
 them are).
 
 Loose pieces roll along the bed with the current. In the channel, within 0.1 m of the snag line, they

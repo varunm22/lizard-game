@@ -17,6 +17,8 @@ export type RunState = 'ready' | 'running' | 'caught' | 'home';
 export const CAUGHT_TIME = 2.5;
 /** Riding the log while it drifts this long (s) counts for the ride goal. */
 const RIDE = 1;
+/** Shoving the log this long (s) while its dammed pool holds it turns the hint to the dam. */
+const HELD_HINT = 0.6;
 
 /** The safe point (x, z) is in, by index, or -1. */
 export function safePointAt(x: number, z: number): number {
@@ -105,6 +107,8 @@ export class LagoonRun {
     if (this.log.state === 'jammed') return { text, done: false, hint: 'The log caught across the channel. Walk over it!' };
     if (this.log.state === 'float') return { text, done: false, hint: 'The ebb carries the log down the channel.' };
     if (this.wrack.cleared) return { text, done: false, hint: 'The pool is draining. Shove the log loose.' };
+    if (this.wrack.pieces.some((p) => p.state !== 'dam')) return { text, done: false, hint: 'The dam is giving. Keep ramming the wrack, or jump on it.' };
+    if (this.log.heldShoves > HELD_HINT) return { text, done: false, hint: 'Its pool is dammed, too still to float it. Jump on the wrack at the creek mouth, or ram it.' };
     return { text, done: false, hint: 'A stuck log could bridge the channel.' };
   }
 

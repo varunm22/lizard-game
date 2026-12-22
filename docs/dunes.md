@@ -71,7 +71,7 @@ black, weathered grey or rusty, the seams darkest.
   are flat (unparented) and the mesh is never frustum-culled.
 - Behaviour: lurk coiled, now and then `prowl` a little way about home (8 to 22 s after lying up,
   0.15 to 0.4 m out) and lie up where it stops, lift the head and watch (`alert`) when something moves in plain sight,
-  `chase` after a second of watched movement (sooner the closer; at once within `pounce` or smell),
+  Notice fades at `NOTICE_FADE` per second once it stops seeing movement, and an alert racer looks away after `LOOK_AWAY` s; for `SETTLE` s after that it notices at `SETTLED_GAIN` of the rate, so one freeze lets a hatchling get on (playtest 2026-12-22: 13 freezes for 4 m before). `chase` after a second of watched movement (sooner the closer; at once within `pounce` or smell),
   dash then chase speed, `strike` within a head's length, coil round a catch (`feed`), lie up
   (`rest`), `return` home. A chase is given up after `chaseTime`, beyond `leash`, or when the quarry
   hasn't been seen moving for `lostTime` (then `search`). Sight is a ray from the eye to three body

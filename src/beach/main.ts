@@ -52,15 +52,15 @@ import { wearBreedingColours } from './breeding';
 import { BeachRun, CAUGHT_TIME } from './run';
 import { createBeachHud } from './hud';
 import { RockGlow, type RockGlowState } from './rockGlow';
+import { note } from '../notes';
 
 const TEXT: HudText = {
   intro:
     '<h2>Sea lion beach</h2>' +
-    "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
-    '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
-    '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae, most on the drowned rocks offshore.</li>' +
-    '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>F</b> to rear up and lunge.</li>' +
-    '<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch.</li></ul>' +
+    "Grown, in your <b>breeding colours</b>: win a <b>display rock</b> on the lava behind the beach, and a female's eye." +
+    '<ul><li>The <b>bull</b> charges down his stretch of sand. Keep near his <b>cows</b>.</li>' +
+    '<li>Cold and hungry: bask on black lava, bite (<b>F</b>) algae offshore.</li>' +
+    '<li>Get on <b>top</b> of a rock with its male off it. Push him, or <b>F</b> to lunge.</li></ul>' +
     '<span class="go">Move to start.</span>',
   watched: 'A rival is warning you off!',
   chased: 'Charge!',
@@ -203,11 +203,8 @@ export async function beach() {
   const goalsPanel = createGoalsPanel(hud.corner, run.goals.list);
   run.goals.onDone = (goal) => goalsPanel.done(goal);
   let introShown = true;
-  let messageLeft: number | null = null;
-  const flashMessage = (title: string, detail: string) => {
-    hud.message(title, detail);
-    messageLeft = 3;
-  };
+  // Passing news goes to the corner notes, leaving the middle for warnings and the end screens.
+  const flashMessage = (title: string, detail: string) => note(title, detail);
   const DOWN: Partial<Record<DownCause, string>> = {
     sealion: 'Flattened by the bull!',
     cold: 'Too cold to move!',
@@ -215,7 +212,6 @@ export async function beach() {
     hunger: 'Starved!',
   };
   run.onCaught = (by) => {
-    messageLeft = null;
     hud.message(DOWN[by] ?? 'Down!', run.ashore ? 'Back where you came ashore...' : 'Back to the reef...');
   };
   run.onHurt = () => flashMessage('The bull caught you!', 'Keep off his stretch of beach, or dodge aside.');
@@ -229,7 +225,6 @@ export async function beach() {
     if (birds.seaweed?.state === 'adrift') birds.seaweed.reset();
     nest.reset();
     hud.message(null);
-    messageLeft = null;
     followCam.yaw = START.yaw;
   };
   run.onHome = () => {
@@ -365,10 +360,6 @@ export async function beach() {
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';
     rockGlow.update(frameDt, glowStates);
     beachHud.claim(rivals.claiming && rivals.claiming.t / rivals.holdTime(rivals.claiming.rock));
-    if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
-      messageLeft = null;
-      if (run.state === 'running' || run.state === 'ready') hud.message(null);
-    }
     if (introShown && run.state !== 'ready') {
       introShown = false;
       hud.intro(false);

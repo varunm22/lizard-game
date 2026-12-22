@@ -97,3 +97,34 @@ test('cactus: a wild iguana running into one goes round it, never up onto it', a
   for (const gap of r) expect(gap).toBeGreaterThan(0.03);
   await screenshot(page, 'cactus-iguana.png');
 });
+
+test('nose-on to a cactus after hopping off it by the start, the lizard can still turn away and go on inland', async ({ page }) => {
+  const errors = await bootGame(page);
+  const r = await page.evaluate(() => {
+    const g = window.__game!;
+    // Steered from the start for the fig tree, as a player would: across the shore's cacti, one of
+    // which it climbs, is pricked by and hops off, landing nose against another.
+    const t = g.figTree();
+    const tx = t.x + 0.35;
+    const tz = t.z - 0.1;
+    // A look round on the spot first.
+    g.setInput({ move: { x: 1, y: 0 } }, 10);
+    g.advance(10, false);
+    g.setInput({ move: { x: 0, y: 0 } }, 1);
+    g.advance(1, false);
+    const start = g.player();
+    let low = Infinity;
+    for (let i = 0; i < 160; i++) {
+      const p = g.player();
+      const want = Math.atan2(tx - p.x, tz - p.z);
+      const d = Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw));
+      g.setInput({ move: { x: Math.max(-1, Math.min(1, -d * 3)), y: Math.abs(d) > 1.2 ? 0.2 : 1 }, run: true }, 3);
+      g.advance(3, false);
+      low = Math.min(low, Math.hypot(tx - g.player().x, tz - g.player().z));
+    }
+    return { start: Math.hypot(tx - start.x, tz - start.z), low, pricked: g.vitals().health < 1 };
+  });
+  // It gets on its way, as far as the first tree trunk; wedged, it got no nearer than where it started.
+  expect(r.low).toBeLessThan(r.start - 0.5);
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import type { Goal } from './goals';
+import { note } from './notes';
 
 const CSS = `
 .goals{padding:8px 12px 10px;border-radius:10px;background:#fffc;font:14.4px system-ui,sans-serif;color:#2f3a2a;min-width:220px}
@@ -21,16 +22,10 @@ const CSS = `
 .goal.just .box path{transition:stroke-dashoffset .35s ease-out .18s}
 .goal .spark{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;opacity:0;pointer-events:none}
 .goal.just .spark{animation:goal-spark .7s ease-out .1s}
-.goal-toast{position:fixed;left:50%;top:18%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:10px;background:#fffe;
-  font:600 19px system-ui,sans-serif;color:#2f5a2a;box-shadow:0 4px 18px #0003;pointer-events:none;opacity:0;white-space:nowrap}
-.goal-toast small{display:block;font:500 12px system-ui,sans-serif;color:#5a6a50;text-transform:uppercase;letter-spacing:.08em;text-align:center}
-.goal-toast.show{animation:goal-toast 2.8s ease-out forwards}
 @keyframes goal-pop{0%{transform:scale(1)}40%{transform:scale(1.6)}100%{transform:scale(1)}}
 @keyframes goal-glow{0%{background:#ffd84a00}15%{background:#ffd84acc}100%{background:#ffd84a00}}
 @keyframes goal-bump{0%{transform:scale(1)}30%{transform:scale(1.35);color:#2f8a2f}100%{transform:scale(1)}}
 @keyframes goal-spark{0%{opacity:1;transform:translate(0,0) scale(1)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3)}}
-@keyframes goal-toast{0%{opacity:0;transform:translate(-50%,-30%) scale(.8)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}
-  20%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%)}}
 `;
 
 const SPARK_COLORS = ['#ffd84a', '#4aa84a', '#e8902a', '#3a8ac8'];
@@ -90,10 +85,6 @@ export function createGoalsPanel(parent: HTMLElement, goals: readonly Goal[]): {
     rows.set(g.id, row);
   }
 
-  const toast = document.createElement('div');
-  toast.className = 'goal-toast';
-  document.body.appendChild(toast);
-
   const showCount = () => {
     count.textContent = `${goals.filter((g) => g.done).length}/${goals.length}`;
   };
@@ -116,11 +107,8 @@ export function createGoalsPanel(parent: HTMLElement, goals: readonly Goal[]): {
       showCount();
       replay(count, 'bump');
       const all = goals.every((g) => g.done);
-      toast.innerHTML = '';
-      const small = document.createElement('small');
-      small.textContent = all ? 'All goals done!' : 'Goal complete';
-      toast.append(small, `✓ ${goal.label}`);
-      replay(toast, 'show');
+      // Named in the top-right corner too, with the other passing notes, clear of the warnings.
+      note(`✓ ${goal.label}`, '', { kicker: all ? 'All goals done!' : 'Goal complete', cls: 'goal-toast show' });
     },
   };
 }

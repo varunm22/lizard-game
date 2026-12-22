@@ -84,9 +84,9 @@ export class IslandRun {
   private get hint(): string {
     switch (this.progress) {
       case 'start':
-        return "It's too wide to jump. A burnt, dead tree leans out over it.";
+        return "It's in the forest. Hungry? Algae grows in the sea first.";
       case 'seen':
-        return 'Something heavy could knock that dead tree over. Tortoises love figs.';
+        return 'Too wide to jump. Something heavy could knock the dead tree over it. Tortoises love figs.';
       case 'luring':
         return 'The tortoise is after that fig. Lead it to the dead tree.';
       case 'bridged':

@@ -44,6 +44,8 @@ export const MOVEMENT = {
   swimVerticalDrag: 5,
   /** Left alone in the water, the lizard sinks this fast (m/s). */
   sinkSpeed: 0.06,
+  /** A turn refused nose-on to something shuffles the body back this fast (m/s) as it turns. */
+  turnBackoff: 0.15,
   /**
    * Space tilts the head toward swimTilt for swimTiltTime seconds, rising at up to swimRiseSpeed
    * (about 6 cm a press from still). The tilt eases in and out slowly, so a short press only gets

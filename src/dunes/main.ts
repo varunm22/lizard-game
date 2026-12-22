@@ -40,6 +40,7 @@ import { DuneRun } from './run';
 import { clock, createDunesHud, endKeys, runKeys } from './hud';
 import { Arrival } from './arrival';
 import { buildGrove } from './grove';
+import { note } from '../notes';
 
 /** The nesting dunes level (`?level=dunes`): hatch, and run for the shore past the racer snakes. */
 export async function dunes() {
@@ -98,14 +99,9 @@ export async function dunes() {
   const objective = createObjectivePanel(hud.corner);
   objective.show(run.objective);
   let introShown = true;
-  /** Seconds left showing a passing message (a safe point reached, put back at one), else null. */
-  let messageLeft: number | null = null;
-  const flashMessage = (title: string, detail: string) => {
-    hud.message(title, detail);
-    messageLeft = 2.5;
-  };
+  // Passing news goes to the corner notes, leaving the middle for warnings and the end screens.
+  const flashMessage = (title: string, detail: string) => note(title, detail);
   run.onCaught = () => {
-    messageLeft = null;
     hud.message('Caught!', run.checkpoint >= 0 ? 'Back to the safe point' : 'Back to the burrow');
   };
   run.onSafe = (i) => {
@@ -117,7 +113,6 @@ export async function dunes() {
   };
   run.onReset = () => {
     hud.message(null);
-    messageLeft = null;
     SAFE_POINTS.forEach((_, i) => markers.reached(i, false));
     followCam.yaw = NEST.yaw;
   };
@@ -208,10 +203,6 @@ export async function dunes() {
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
     markers.update(frameDt, camera.position);
-    if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
-      messageLeft = null;
-      if (run.state === 'running') hud.message(null);
-    }
     if (introShown && run.state !== 'ready') {
       introShown = false;
       hud.intro(false);

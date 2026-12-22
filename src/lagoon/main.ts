@@ -45,6 +45,7 @@ import { Swimmers } from './swimmers';
 import { Fries } from './fry';
 import { lagoonAlgaeSites } from './algae';
 import { CAUGHT_TIME, LagoonRun } from './run';
+import { note } from '../notes';
 
 const TEXT: HudText = {
   intro:
@@ -134,11 +135,8 @@ export async function lagoon() {
   const objective = createObjectivePanel(hud.corner);
   objective.show(run.objective);
   let introShown = true;
-  let messageLeft: number | null = null;
-  const flashMessage = (title: string, detail: string) => {
-    hud.message(title, detail);
-    messageLeft = 3;
-  };
+  // Passing news goes to the corner notes, leaving the middle for warnings and the end screens.
+  const flashMessage = (title: string, detail: string) => note(title, detail);
   const DOWN: Partial<Record<DownCause, string>> = {
     heron: 'Speared!',
     shark: 'Bitten!',
@@ -147,7 +145,6 @@ export async function lagoon() {
     hunger: 'Starved!',
   };
   run.onCaught = (by) => {
-    messageLeft = null;
     hud.message(DOWN[by] ?? 'Down!', run.checkpoint >= 0 ? 'Back to the safe point' : 'Back to the start');
   };
   run.onSafe = (i) => {
@@ -157,7 +154,6 @@ export async function lagoon() {
   run.onRespawn = () => hud.message(null);
   run.onReset = () => {
     hud.message(null);
-    messageLeft = null;
     SAFE_POINTS.forEach((_, i) => markers.reached(i, false));
     followCam.yaw = START.yaw;
   };
@@ -169,6 +165,8 @@ export async function lagoon() {
   log.hooksOn = (a, b, r, out) => wrack.hooks(a, b, r, out);
   wrack.onCleared = () => flashMessage('The creek flows', '');
   log.onAfloat = () => flashMessage('The log is loose', '');
+  // Its pool only drains, and lets it float, once the wrack dam's broken.
+  log.canLoosen = () => wrack.cleared;
   log.onJammed = () => flashMessage('A bridge!', '');
   log.onLost = () => flashMessage('Lost to the sea', 'Another log washed into the pool');
   runKeys('lagoon', run);
@@ -262,10 +260,6 @@ export async function lagoon() {
     canEat = !wounds.down && !!feeding.inReach();
     eatPrompt(canEat);
     markers.update(frameDt, camera.position);
-    if (messageLeft !== null && (messageLeft -= frameDt) <= 0) {
-      messageLeft = null;
-      if (run.state === 'running' || run.state === 'ready') hud.message(null);
-    }
     if (introShown && run.state !== 'ready') {
       introShown = false;
       hud.intro(false);
