@@ -6,7 +6,7 @@ import { bendPlants, plantUniforms } from '../render/plantBend';
 import { lineWeight } from '../render/cel';
 import { stepPlant, type PlantBody, type Pusher } from './plantSpring';
 import { PLANT_STEM_GROUP, plantingHeight, terrainHeight, TERRAIN_SIZE } from './terrain';
-import { rng, smoothstep } from './noise';
+import { rng, smoothstep, valueNoise } from './noise';
 import { forestCover, lavaCover, sandCover } from './layout';
 import { WATER_Y, waterDepth } from './shore';
 
@@ -588,10 +588,12 @@ function scatter(open: (x: number, z: number) => boolean, clear: { x: number; z:
     const n = Math.round(range(1, 4));
     for (let j = 0; j < n; j++) add('tomato', ...around(cx, cz, 0.1), range(0.8, 1.2));
   }
+  // (Each forest plant takes the same one random number for its size as ever, now spread wider and
+  // skewed small, and grown bigger in the wood's light gaps, so nothing after them moves.)
   for (let i = 0; i < 70; i++) {
     const [cx, cz] = somewhere(forestCover);
     const n = Math.round(range(2, 5));
-    for (let j = 0; j < n; j++) add('fern', ...around(cx, cz, 0.25), range(0.8, 1.25));
+    for (let j = 0; j < n; j++) add('fern', ...around(cx, cz, 0.25), (0.5 + 0.85 * rand() ** 1.4) * (0.8 + 0.35 * forestLight(cx, cz)));
   }
   // The clearing's grass, in patches with odd tufts between, and carpetweed mats.
   for (let i = 0; i < 70 * SMALL; i++) {
@@ -609,7 +611,7 @@ function scatter(open: (x: number, z: number) => boolean, clear: { x: number; z:
   // Grass in the lighter gaps of the forest floor.
   for (let i = 0; i < 55 * SMALL; i++) {
     const [cx, cz] = somewhere(forestCover);
-    for (let j = 0; j < 6; j++) add('grass', ...around(cx, cz, 0.12), range(0.8, 1.2));
+    for (let j = 0; j < 6; j++) add('grass', ...around(cx, cz, 0.12), (0.4 + 1.0 * rand() ** 1.3) * (0.7 + 0.6 * forestLight(cx, cz)));
   }
   // The back of the beach: mats of carpetweed, and morning glory running out over the sand.
   for (let i = 0; i < 70 * SMALL; i++) add('sesuvium', ...somewhere(sandEdge), range(0.6, 1.1));
@@ -624,5 +626,22 @@ function scatter(open: (x: number, z: number) => boolean, clear: { x: number; z:
     const n = Math.round(range(2, 6));
     for (let j = 0; j < n; j++) add('tiquilia', ...around(cx, cz, 0.12), range(0.7, 1.3));
   }
-  return out;
+  // The forest floor isn't evenly grown: thick in the light gaps, thin to bare litter under the
+  // densest canopy. Thinned after laying out (by a hash of the spot), so every other plant stays put.
+  return out.filter((p) => {
+    if ((p.kind !== 'fern' && p.kind !== 'grass') || forestCover(p.x, p.z) < 0.5) return true;
+    const keep = 0.2 + 0.8 * forestLight(p.x, p.z);
+    return spotHash(p.x, p.z) < keep;
+  });
+}
+
+/** How open the forest canopy is over (x, z), 0 (deep shade) to 1 (a light gap): patches about a metre across. */
+export function forestLight(x: number, z: number): number {
+  return smoothstep(-0.35, 0.45, valueNoise(x / 0.8 + 41, z / 0.8 - 17, 74));
+}
+
+/** A fixed pseudo-random 0..1 for a spot on the ground, drawing nothing from the random numbers. */
+function spotHash(x: number, z: number): number {
+  const h = Math.sin(x * 1271.1 + z * 3117.7) * 43758.5453;
+  return h - Math.floor(h);
 }

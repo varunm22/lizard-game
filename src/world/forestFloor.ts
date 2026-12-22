@@ -1,0 +1,354 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadGltf } from '../render/gltf';
+import { toonGradient } from '../render/toon';
+import { lineWeight } from '../render/cel';
+import { rng, smoothstep, valueNoise } from './noise';
+import { forestCover, lavaCover, SPAWN } from './layout';
+import { TERRAIN_SIZE, terrainHeight } from './terrain';
+import { covers, hull, type Obstacle } from './obstacles';
+
+/**
+ * The island's forest floor (models in assets-src/litter.py): what makes the ground under the trees
+ * read as a real Scalesia and palo santo wood rather than a lawn with trees stood on it.
+ *
+ * - Lava stones of every size, from fist-sized mossy ones half sunk in the soil, which the lizard
+ *   climbs over, down to gravel; often in little groups, as they weather out of the ground.
+ * - Fallen branches, grey with lichen, lying where they dropped, solid like the logs.
+ * - Drawn only: dead leaves (big Scalesia leaves, small palo santo leaflets), twigs, curls of bark,
+ *   moss cushions at the feet of trees, stones and logs, and now and then a few mushrooms. Thickest
+ *   under the trees, thinning out at the forest's edge, patchy, every piece its own size, turn and
+ *   shade. Merged per ground tile into one mesh, and only drawn near the camera, where it can be seen.
+ * - The ground itself, recoloured round each trunk, rock and log: moss at their feet, and the damp
+ *   dark soil the canopy drips onto.
+ *
+ * Everything here draws from its own random numbers and is laid down after every other prop and
+ * plant, so nothing else moves; plants that would stand inside a new stone or branch are taken out.
+ */
+const SEED = 97;
+/** Litter is merged per square tile this wide (m), and only drawn within DRAW_REACH of the camera. */
+const TILE = 1;
+const DRAW_REACH = 3.2;
+
+export interface ForestFloorOptions {
+  /** Everything already standing: the new stones and branches keep clear of it. */
+  placed: readonly Obstacle[];
+  /** Ground the island's puzzle needs kept clear (the crack, the trail, the dead tree's fall line, the fig tree). */
+  keepClear: (x: number, z: number, r: number) => boolean;
+  /** The drawn ground mesh, to colour moss and damp soil into round trunks, rocks and logs. */
+  ground?: THREE.Mesh;
+}
+
+export class ForestFloor {
+  /** The stones and branches, solid like the other props. */
+  readonly obstacles: Obstacle[] = [];
+  private tiles: THREE.Mesh[] = [];
+
+  static async load(url: string, scene: THREE.Scene, world: RAPIER.World, options: ForestFloorOptions) {
+    const gltf = await loadGltf(url);
+    const kit = new Map<string, { geometry: THREE.BufferGeometry; extras: Record<string, number> }>();
+    gltf.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      kit.set(mesh.name, { geometry: mesh.geometry, extras: (mesh.userData ?? {}) as Record<string, number> });
+    });
+    return new ForestFloor(kit, scene, world, options);
+  }
+
+  private constructor(
+    kit: Map<string, { geometry: THREE.BufferGeometry; extras: Record<string, number> }>,
+    scene: THREE.Scene,
+    world: RAPIER.World,
+    { placed, keepClear, ground }: ForestFloorOptions,
+  ) {
+    const need = (name: string) => {
+      const k = kit.get(name);
+      if (!k) throw new Error(`litter.glb has no ${name}`);
+      return k;
+    };
+    const named = (prefix: string) => [...kit.keys()].filter((n) => n.startsWith(prefix)).sort();
+    const rand = rng(SEED);
+    const range = (a: number, b: number) => a + (b - a) * rand();
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
+    const edge = TERRAIN_SIZE / 2 - 0.2;
+    const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+    const all = () => [...placed, ...this.obstacles];
+    /** Room for a footprint of radius r at (x, z): inside the walls, clear of everything and of the puzzle's ground. */
+    const room = (x: number, z: number, r: number, gap = 0.02) =>
+      Math.abs(x) < edge - r &&
+      Math.abs(z) < edge - r &&
+      Math.hypot(x - SPAWN.x, z - SPAWN.z) > r + 0.3 &&
+      !keepClear(x, z, r + 0.03) &&
+      !all().some((o) => covers(o, x, z, r + gap));
+    /** Where the forest floor is: under the trees, off the bare lava. */
+    const woods = (x: number, z: number) => forestCover(x, z) * (1 - smoothstep(0.2, 0.6, lavaCover(x, z)));
+    /** A random spot on the forest floor, more likely the deeper in the wood. */
+    const somewhere = (min: number) => {
+      for (let i = 0; i < 200; i++) {
+        const x = range(-edge, edge);
+        const z = range(-edge, edge);
+        const w = woods(x, z);
+        if (w > min && rand() < w) return [x, z] as const;
+      }
+      return null;
+    };
+    const trees = placed.filter((o) => o.kind === 'tree');
+    /** How shaded and littered (x, z) is: near trunks most, and in the wood's patchy dense stands. */
+    const canopy = (x: number, z: number) => {
+      let near = 0;
+      for (const t of trees) {
+        const d = Math.hypot(t.position.x - x, t.position.z - z) - t.radius;
+        if (d < 0.6) near = Math.max(near, 1 - d / 0.6);
+      }
+      return Math.min(1, woods(x, z) * (0.45 + 0.35 * near + 0.35 * smoothstep(-0.2, 0.5, valueNoise(x / 0.9 + 3, z / 0.9 - 8, 71))));
+    };
+
+    const Y = new THREE.Vector3(0, 1, 0);
+    const lowGround = (x: number, z: number, r: number) => {
+      let low = terrainHeight(x, z);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * 2 * Math.PI;
+        low = Math.min(low, terrainHeight(x + Math.cos(a) * r, z + Math.sin(a) * r));
+      }
+      return low;
+    };
+    const add = (o: Obstacle) => {
+      o.mesh.name = o.name;
+      o.mesh.castShadow = o.mesh.receiveShadow = true;
+      scene.add(o.mesh);
+      this.obstacles.push(o);
+    };
+
+    // Stones: mostly small, now and then one the size of the lizard's body, in little groups of
+    // one to four as they weather out of the soil, each sunk deep so it sits in the ground.
+    const stones = named('stone_');
+    const stone = (x: number, z: number, r: number) => {
+      if (!room(x, z, r)) return false;
+      const { geometry } = need(pick(stones));
+      const box = geometry.boundingBox!;
+      const s = r / Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+      const rot = new THREE.Quaternion().setFromAxisAngle(Y, range(0, 2 * Math.PI));
+      const sink = range(0.3, 0.55);
+      const y = lowGround(x, z, r * 0.7) - box.min.y * s - sink * (box.max.y - box.min.y) * s;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.quaternion.copy(rot);
+      mesh.scale.setScalar(s);
+      const scaled = geometry.clone().scale(s, s, s);
+      const collider = world.createCollider(hull(scaled).setTranslation(x, y, z).setRotation(rot).setFriction(0.9));
+      scaled.dispose();
+      add({ name: `stone-${this.obstacles.length}`, kind: 'rock', position: mesh.position, height: y + box.max.y * s - terrainHeight(x, z), radius: r, mesh, collider });
+      return true;
+    };
+    for (let i = 0, groups = 0; i < 400 && groups < 26; i++) {
+      const at = somewhere(0.5);
+      if (!at) continue;
+      groups++;
+      const n = 1 + Math.floor(rand() ** 1.5 * 4);
+      for (let j = 0; j < n; j++) {
+        const a = range(0, 2 * Math.PI);
+        const d = j === 0 ? 0 : range(0.04, 0.14);
+        stone(at[0] + Math.cos(a) * d, at[1] + Math.sin(a) * d, j === 0 ? 0.02 + 0.045 * rand() ** 2 : 0.012 + 0.02 * rand() ** 2);
+      }
+    }
+
+    // Fallen branches, lying along the ground, solid along their length like the logs.
+    const branches = named('branch_');
+    for (let i = 0, placedCount = 0; i < 600 && placedCount < 14; i++) {
+      const at = somewhere(0.55);
+      if (!at) continue;
+      const variant = pick(branches);
+      const { geometry, extras } = need(variant);
+      const s = range(0.8, 1.2);
+      const r = extras.radius * s;
+      const half = (extras.length * s) / 2;
+      const yaw = range(0, Math.PI);
+      const axis = new THREE.Vector3(half, 0, 0).applyAxisAngle(Y, yaw);
+      const [x, z] = at;
+      const along = [-1, -0.5, 0, 0.5, 1].map((t) => [x + axis.x * t, z + axis.z * t] as const);
+      if (!along.every(([ex, ez]) => room(ex, ez, r, 0.04) && woods(ex, ez) > 0.35)) continue;
+      // Lying on the ground: pitched to the slope between its ends, let down onto any hump between
+      // them, and sunk by a fifth of its radius.
+      const ya = terrainHeight(x - axis.x, z - axis.z);
+      const yb = terrainHeight(x + axis.x, z + axis.z);
+      const sag = Math.min(0, ...[-0.5, 0, 0.5].map((t) => terrainHeight(x + axis.x * t, z + axis.z * t) - (ya + yb) / 2 - ((yb - ya) / 2) * t));
+      const pitch = Math.atan2(yb - ya, 2 * half);
+      const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, pitch, 'YXZ'));
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, (ya + yb) / 2 + sag - 0.2 * r, z);
+      mesh.quaternion.copy(rot);
+      mesh.scale.setScalar(s);
+      const collider = world.createCollider(
+        RAPIER.ColliderDesc.capsule(half - r, r)
+          .setTranslation(mesh.position.x, mesh.position.y + r, mesh.position.z)
+          .setRotation(new THREE.Quaternion().multiplyQuaternions(rot, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)))
+          .setFriction(0.9),
+      );
+      add({ name: `branch-${this.obstacles.length}`, kind: 'log', position: mesh.position, height: 2 * r * 0.8, radius: r, axis, mesh, collider });
+      placedCount++;
+    }
+
+    // The litter, drawn only, merged per tile: leaves everywhere under the trees, twigs, bark, gravel,
+    // moss at the feet of things, a few mushrooms by the logs.
+    const pieces = new Map<string, THREE.BufferGeometry[]>();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const tint = new THREE.Color();
+    const solidNow = all();
+    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number } = {}) => {
+      if (Math.abs(x) > edge || Math.abs(z) > edge || keepClear(x, z, 0.01)) return;
+      const src = need(name).geometry;
+      const yaw = range(0, 2 * Math.PI);
+      // Laid on the slope of the ground under it.
+      const e = 0.02;
+      const dx = (terrainHeight(x + e, z) - terrainHeight(x - e, z)) / (2 * e);
+      const dz = (terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e);
+      const up = new THREE.Vector3(-dx, 1, -dz).normalize();
+      q.setFromUnitVectors(Y, up).multiply(new THREE.Quaternion().setFromAxisAngle(Y, yaw));
+      if (opts.tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), range(-0.1, 0.1)));
+      const box = src.boundingBox!;
+      const y = terrainHeight(x, z) - (opts.sink ?? 0) * (box.max.y - box.min.y) * scale;
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale, scale));
+      const g = src.clone().applyMatrix4(m);
+      // Each piece its own shade, a little lighter or darker, warmer or greyer.
+      const k = opts.shade ?? 0.18;
+      tint.setRGB(1 + range(-k, k), 1 + range(-k, k) * 0.8, 1 + range(-k, k) * 0.6);
+      const col = g.getAttribute('color') as THREE.BufferAttribute;
+      const dim = 1 - range(0, k);
+      for (let i = 0; i < col.count; i++) col.setXYZ(i, col.getX(i) * tint.r * dim, col.getY(i) * tint.g * dim, col.getZ(i) * tint.b * dim);
+      const key = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+      const list = pieces.get(key) ?? [];
+      list.push(g);
+      pieces.set(key, list);
+    };
+    /** Not inside a stone, branch, log or trunk. */
+    const bare = (x: number, z: number, r = 0) => !solidNow.some((o) => covers(o, x, z, r));
+    const leaves = named('leaf_');
+    const leaflets = named('leaflet_');
+    const twigs = named('twig_');
+    const pebbles = named('pebble_');
+    // Leaves: scattered by tries over the whole island, kept by how littered the spot is; drifts
+    // pile up where the noise says, and they thin out to nothing at the forest's edge.
+    for (let i = 0; i < 26000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const c = canopy(x, z);
+      const keep = rand();
+      if (c < 0.05 || keep > c * c * 0.9 || !bare(x, z, 0.01)) continue;
+      if (rand() < 0.6) put(pick(leaves), x, z, range(0.5, 1.2), { tilt: true, shade: 0.3 });
+      else put(pick(leaflets), x, z, range(0.7, 1.4), { tilt: true, shade: 0.3 });
+    }
+    // Twigs and bark, fewer, longer pieces; some lie across each other.
+    for (let i = 0; i < 5000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const c = canopy(x, z);
+      if (rand() > c * 0.45 || !bare(x, z, 0.02)) continue;
+      if (rand() < 0.82) put(pick(twigs), x, z, range(0.6, 1.4), { shade: 0.15 });
+      else put('bark_0', x, z, range(0.6, 1.3), { tilt: true, shade: 0.12 });
+    }
+    // Gravel: scoria chips weathering out, in patches, more toward the drier palo santo edge.
+    for (let i = 0; i < 6000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const w = woods(x, z);
+      const patch = smoothstep(0.1, 0.6, valueNoise(x / 0.35 - 2, z / 0.35 + 6, 73));
+      if (w < 0.25 || rand() > patch * (1.2 - w) * 0.7 || !bare(x, z, 0.012)) continue;
+      put(pick(pebbles), x, z, range(0.004, 0.012) * (rand() < 0.1 ? 2 : 1), { sink: 0.45, shade: 0.12 });
+    }
+    // Moss cushions round the feet of trees, stones and logs, and mushrooms here and there beside them.
+    for (const o of solidNow) {
+      if (woods(o.position.x, o.position.z) < 0.4) continue;
+      const n = o.kind === 'tree' ? 6 : o.kind === 'log' ? Math.round(3 + 6 * (o.axis?.length() ?? 0)) : rand() < 0.6 ? 2 : 0;
+      for (let j = 0; j < n; j++) {
+        const a = range(0, 2 * Math.PI);
+        const t = o.axis ? range(-1, 1) : 0;
+        const r = o.radius + range(0.0, 0.025);
+        const x = o.position.x + (o.axis?.x ?? 0) * t + Math.cos(a) * r;
+        const z = o.position.z + (o.axis?.z ?? 0) * t + Math.sin(a) * r;
+        if (rand() < 0.75) put('moss_0', x, z, range(0.02, 0.045), { sink: 0.35, shade: 0.2 });
+        else if (o.kind !== 'rock' && rand() < 0.5) put('fungus_0', x, z, range(0.7, 1.3), { shade: 0.1 });
+      }
+    }
+    for (const [key, list] of pieces) {
+      const merged = mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      if (!merged) continue;
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, litterMaterial);
+      mesh.name = `litter-${key}`;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      this.tiles.push(mesh);
+    }
+
+    if (ground) mossRings(ground, solidNow, woods);
+  }
+
+  /** Show only the litter near the camera: past DRAW_REACH a leaf is a speck in the fog. */
+  update(camera: THREE.Vector3) {
+    for (const t of this.tiles) {
+      const c = t.geometry.boundingSphere!.center;
+      t.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < DRAW_REACH + TILE * 0.71;
+    }
+  }
+}
+
+/** Litter: double-sided so a curled leaf's underside shows, inked lightly so the pieces don't turn to scribble. */
+const litterMaterial = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), side: THREE.DoubleSide });
+lineWeight(litterMaterial, 0.35);
+
+/** Colours of the ground round things standing in the wood. */
+const MOSS = new THREE.Color(0x4f6e2c);
+const DAMP = new THREE.Color(0x3b2f23);
+
+/**
+ * Colour the ground round trunks, rocks and logs: a ring of moss at their feet, fading out over a few
+ * centimetres, and darker damp soil a little further out where water runs off and drips down.
+ */
+function mossRings(ground: THREE.Mesh, things: readonly Obstacle[], woods: (x: number, z: number) => number) {
+  const pos = ground.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const col = ground.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const c = new THREE.Color();
+  const reach = 0.16;
+  const cells = new Map<string, Obstacle[]>();
+  for (const o of things) {
+    const r = o.radius + (o.axis ? o.axis.length() : 0) + reach;
+    for (let gx = Math.floor((o.position.x - r) / 0.5); gx <= Math.floor((o.position.x + r) / 0.5); gx++)
+      for (let gz = Math.floor((o.position.z - r) / 0.5); gz <= Math.floor((o.position.z + r) / 0.5); gz++) {
+        const key = `${gx},${gz}`;
+        cells.set(key, [...(cells.get(key) ?? []), o]);
+      }
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const near = cells.get(`${Math.floor(x / 0.5)},${Math.floor(z / 0.5)}`);
+    if (!near) continue;
+    const w = woods(x, z);
+    if (w < 0.05) continue;
+    let moss = 0;
+    let damp = 0;
+    for (const o of near) {
+      let dx = x - o.position.x;
+      let dz = z - o.position.z;
+      if (o.axis) {
+        const len2 = o.axis.x * o.axis.x + o.axis.z * o.axis.z;
+        const t = Math.max(-1, Math.min(1, (dx * o.axis.x + dz * o.axis.z) / len2));
+        dx -= o.axis.x * t;
+        dz -= o.axis.z * t;
+      }
+      const d = Math.hypot(dx, dz) - o.radius;
+      const ragged = 0.025 * valueNoise(x / 0.05, z / 0.05, 77);
+      moss = Math.max(moss, smoothstep(0.05 + ragged, 0.0, d) * (o.kind === 'tree' ? 0.85 : 0.6));
+      damp = Math.max(damp, smoothstep(reach, 0.04, d) * 0.45);
+    }
+    if (moss + damp <= 0) continue;
+    c.fromBufferAttribute(col, i);
+    c.lerp(DAMP, damp * w).lerp(MOSS, moss * w);
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+}

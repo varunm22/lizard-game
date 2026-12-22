@@ -30,6 +30,19 @@ function segmentDistance(x: number, z: number, ax: number, az: number, bx: numbe
   return Math.hypot(x - ax - dx * t, z - az - dz * t);
 }
 
+/** Whether ground within r of (x, z) is the puzzle's: in the crack, on the trail, on the dead tree's fall line or the way on from it. */
+function onPuzzleLine(x: number, z: number, r: number): boolean {
+  if (overCrack(x, z, r + 0.04)) return true;
+  if (segmentDistance(x, z, TRAIL.x0, TRAIL.z0, TRAIL.x1, TRAIL.z1) < TRAIL.half + r) return true;
+  if (segmentDistance(x, z, SNAG.x, SNAG.z, SNAG.x - LANDING.reach, SNAG.z) < LANDING.half + r) return true;
+  return segmentDistance(x, z, SNAG.x - LANDING.reach, SNAG.z, WAY_OUT.x, SNAG.z) < WAY_OUT.half + r;
+}
+
+/** Whether a footprint of radius r at (x, z) would be in the puzzle's way (as `inTheWay`, for things laid down after the props). */
+export function puzzleGround(x: number, z: number, r: number): boolean {
+  return onPuzzleLine(x, z, r) || Math.hypot(x - FIG_TREE.x, z - FIG_TREE.z) < FIG_ROOM + r || Math.hypot(x - SNAG.x, z - SNAG.z) < 0.15 + r;
+}
+
 /** Whether an obstacle would be in the way of the puzzle: in the crack, on the trail, on the dead tree's fall line or the way on from it, or by the fig tree. */
 function inTheWay(o: Obstacle): boolean {
   const [x, z] = [o.position.x, o.position.z];
@@ -38,12 +51,7 @@ function inTheWay(o: Obstacle): boolean {
   // A log's whole length counts, so sample along it.
   const along = o.axis ? [-1, -0.5, 0, 0.5, 1] : [0];
   for (const t of along) {
-    const px = x + (o.axis?.x ?? 0) * t;
-    const pz = z + (o.axis?.z ?? 0) * t;
-    if (overCrack(px, pz, o.radius + 0.04)) return true;
-    if (segmentDistance(px, pz, TRAIL.x0, TRAIL.z0, TRAIL.x1, TRAIL.z1) < TRAIL.half + o.radius) return true;
-    if (segmentDistance(px, pz, SNAG.x, SNAG.z, SNAG.x - LANDING.reach, SNAG.z) < LANDING.half + o.radius) return true;
-    if (segmentDistance(px, pz, SNAG.x - LANDING.reach, SNAG.z, WAY_OUT.x, SNAG.z) < WAY_OUT.half + o.radius) return true;
+    if (onPuzzleLine(x + (o.axis?.x ?? 0) * t, z + (o.axis?.z ?? 0) * t, o.radius)) return true;
   }
   return covers(o, FIG_TREE.x, FIG_TREE.z, FIG_ROOM) || covers(o, SNAG.x, SNAG.z, 0.15);
 }

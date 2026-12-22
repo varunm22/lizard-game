@@ -13,6 +13,7 @@ import { lavaCells, pahoe, pahoehoe } from './basalt';
 import { causticGround } from './seaLight';
 import { rippleAttribute, rippleSand } from '../dunes/sandShader';
 import { lavaGround } from '../render/lavaDetail';
+import { litterGround } from '../render/litterDetail';
 import { CRACK, crackCut, crackHalf, crackX } from '../island/crack';
 import { basinDip, basinFloor, basinGap } from '../island/basin';
 
@@ -120,6 +121,8 @@ const SOIL = new THREE.Color(0x8d6b4b);
 /** Leaf litter and moss under the trees. */
 const LITTER = new THREE.Color(0x5e4b35);
 const FOREST_MOSS = new THREE.Color(0x5a7834);
+const DRY_LEAVES = new THREE.Color(0x7d6446);
+const DAMP_SOIL = new THREE.Color(0x3f3226);
 /** Pale coral sand, darker where the waves wet it. */
 const SAND = new THREE.Color(0xe6d8b2);
 const WET_SAND = new THREE.Color(0xbba881);
@@ -141,8 +144,14 @@ function islandColour(x: number, z: number, y: number, c: THREE.Color) {
   c.lerp(SOIL, Math.max(smoothstep(0.25, 0.6, patch), smoothstep(0.35, 0.8, slopeAt(x, z))));
   const forest = forestCover(x, z);
   if (forest > 0) {
-    tmp.copy(LITTER).lerp(FOREST_MOSS, smoothstep(-0.3, 0.4, valueNoise(x / 0.4 + 7, z / 0.4 - 3, 31)));
-    c.lerp(tmp, forest);
+    // Leaf litter over dark soil, mottled at two scales: drifts of paler dry leaves, damp dark
+    // hollows, and only small cushions of moss (the moss rings round trunks, rocks and logs are
+    // coloured in by `forestFloor.ts`). Ragged into the grass at the forest's edge.
+    const drift = valueNoise(x / 0.6 + 7, z / 0.6 - 3, 31);
+    const fine = valueNoise(x / 0.13 - 4, z / 0.13 + 8, 32);
+    tmp.copy(LITTER).lerp(DRY_LEAVES, smoothstep(0.0, 0.6, drift + 0.3 * fine)).lerp(DAMP_SOIL, smoothstep(0.1, 0.6, -drift + 0.4 * fine));
+    tmp.lerp(FOREST_MOSS, 0.75 * smoothstep(0.45, 0.75, valueNoise(x / 0.2 + 13, z / 0.2 - 5, 35)));
+    c.lerp(tmp, smoothstep(0.05, 0.6, forest + 0.25 * fine));
   }
   // Wave-wetted in a band at the waterline; further down, the water itself does the tinting.
   const wet = smoothstep(WATER_Y + 0.008, WATER_Y + 0.001, y) * smoothstep(WATER_Y - 0.04, WATER_Y - 0.01, y);
@@ -217,6 +226,12 @@ function groundGrid(size: number, cells: number, skip?: (x: number, z: number) =
     for (let i = 0; i < n * n; i++) lava[i] = LAVA_AT(positions[i * 3], positions[i * 3 + 2]);
     geo.setAttribute('aLava', new THREE.BufferAttribute(lava, 1));
   }
+  if (LEVEL === 'island') {
+    // How much of each vertex is forest floor, for the leaf litter drawn per pixel (`litterGround`).
+    const litter = new Float32Array(n * n);
+    for (let i = 0; i < n * n; i++) litter[i] = islandLitter(positions[i * 3], positions[i * 3 + 2]);
+    geo.setAttribute('aLitter', new THREE.BufferAttribute(litter, 1));
+  }
   return geo;
 }
 
@@ -249,6 +264,12 @@ export function groundHeight(x: number, z: number): number | null {
   return b + (down - b) * (1 - fu) + (right - b) * (1 - fv);
 }
 
+/** How much of the island's ground at (x, z) is littered forest floor: under the trees, but not on lava, sand, the crack or the lagoon's mud. */
+function islandLitter(x: number, z: number): number {
+  const lip = Math.abs(x - crackX(z)) - crackHalf(z);
+  return forestCover(x, z) * (1 - lavaCover(x, z)) * (1 - sandCover(x, z)) * smoothstep(0.03, 0.12, lip) * (1 - smoothstep(0.05, 0.3, basinDip(x, z)));
+}
+
 /** Where the ground is bare pahoehoe (0 to 1), on the stages whose lava gets its detail per pixel. */
 const LAVA_AT = LEVEL === 'island' ? lavaCover : LEVEL === 'lagoon' ? lagoonLava : null;
 
@@ -262,6 +283,7 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World) {
       : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
   if (LEVEL === 'dunes') rippleSand(material as THREE.MeshToonMaterial);
   if (LAVA_AT) lavaGround(material, WATER_Y);
+  if (LEVEL === 'island') litterGround(material);
   // The beach's sea throws caustics on the sand under it.
   if (LEVEL === 'beach') causticGround(material as THREE.MeshToonMaterial);
   const inner = new THREE.Mesh(groundGrid(TERRAIN_SIZE, CELLS), material);

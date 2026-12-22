@@ -53,6 +53,7 @@ import tortoiseUrl from './assets/tortoise.glb?url';
 import crabUrl from './assets/crab.glb?url';
 import hawkUrl from './assets/hawk.glb?url';
 import reefUrl from './assets/reef.glb?url';
+import litterUrl from './assets/litter.glb?url';
 import { LEVEL } from './level';
 import { stageSelect } from './stageSelect';
 import { dunes } from './dunes/main';
@@ -60,7 +61,8 @@ import { lagoon } from './lagoon/main';
 import { tunnels } from './tunnels/main';
 import { beach } from './beach/main';
 import { endKeys, runKeys } from './dunes/hud';
-import { clearForPuzzle, FIG_TREE, SNAG } from './island/layout';
+import { clearForPuzzle, FIG_TREE, puzzleGround, SNAG } from './island/layout';
+import { ForestFloor } from './world/forestFloor';
 import { Figs } from './island/figs';
 import { Snag } from './island/snag';
 import { IslandRun } from './island/run';
@@ -74,7 +76,7 @@ async function main() {
 
   const { renderer, scene, camera, sun, sky } = createScene(document.body);
   const cel = new CelRenderer(renderer, sky, sun);
-  buildTerrain(scene, world);
+  const terrain = buildTerrain(scene, world);
   const landmarks = buildObstacles(scene, world);
   const props = await buildProps(propsUrl, scene, world, landmarks);
   // Everything as it was laid out, which the plants, algae and reef are laid out round, so the
@@ -100,6 +102,13 @@ async function main() {
   // Nothing grows down in the crack or at the new trees' feet.
   for (const p of [...plants.all]) {
     if (overCrack(p.x, p.z, 0.01) || covers(figs.tree, p.x, p.z, 0.02) || covers(snag.obstacle, p.x, p.z, 0.02)) plants.eat(p);
+  }
+  // The forest floor: stones, fallen branches and litter, laid down last so nothing else moves.
+  const forestFloor = await ForestFloor.load(litterUrl, scene, world, { placed: obstacles, keepClear: puzzleGround, ground: terrain.children[0] as THREE.Mesh });
+  obstacles.push(...forestFloor.obstacles);
+  steerRound.push(...forestFloor.obstacles);
+  for (const p of [...plants.all]) {
+    if (forestFloor.obstacles.some((o) => covers(o, p.x, p.z, 0.006))) plants.eat(p);
   }
   const route = new Route(TORTOISE_ROUTE.x, TORTOISE_ROUTE.z, TORTOISE_ROUTE.rx, TORTOISE_ROUTE.rz);
   const regrowth = new Regrowth(route, plants);
@@ -325,6 +334,7 @@ async function main() {
     hud.canEat(canEat);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     crabs.update(alpha, frameDt, view);
+    forestFloor.update(camera.position);
     plants.update(pushers, frameDt);
     water.update(frameDt);
     algae.update(frameDt);
