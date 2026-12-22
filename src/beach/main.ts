@@ -58,7 +58,7 @@ const TEXT: HudText = {
     '<h2>Sea lion beach</h2>' +
     "Grown now, and in your <b>breeding colours</b>: win the best <b>display rock</b> on the lava behind the beach, and a female's eye." +
     '<ul><li>The <b>bull</b> patrols the waterline. On his stretch of sand he barks, then charges. He turns slowly, and he won\'t charge in among his <b>cows</b>, unless a pup squeals and its mother barks for him.</li>' +
-    '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae.</li>' +
+    '<li>You\'re <b>cold</b> and <b>hungry</b> from the sea: bask on black lava, bite (<b>F</b>) algae, most on the drowned rocks offshore.</li>' +
     '<li>Win a rock by getting up on <b>top</b> of it with its male off it. Walk into him to <b>push</b>, <b>F</b> to rear up and lunge.</li>' +
     '<li>Rivals get tougher west to east. The <b>old male</b> holds the rock the females watch.</li></ul>' +
     '<span class="go">Move to start.</span>',
