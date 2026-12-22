@@ -12,7 +12,7 @@ import { Algae } from './world/algae';
 import { loadReefKit, Reef } from './world/reef';
 import { SeaBed } from './world/seaBed';
 import { forestCover, SPAWN, START, TORTOISE_ROUTE } from './world/layout';
-import { updateUnderwaterView } from './world/shore';
+import { UnderwaterView } from './world/underwater';
 import { Water } from './world/water';
 import { Splashes } from './world/splashes';
 import { Plants } from './world/plants';
@@ -94,6 +94,7 @@ async function main() {
   const reefKit = await loadReefKit(reefUrl);
   const reef = new Reef(scene, reefKit.geometry, laidOut, (x, z) => algae.all().some((p) => Math.abs(p.x - x) < 0.03 && Math.abs(p.z - z) < 0.03));
   const water = new Water(scene);
+  const underwater = new UnderwaterView(scene);
   cel.waterY = WATER_Y;
   const splashes = new Splashes(water);
   // Plants grow anywhere a rock, log or tree (or its rim) isn't.
@@ -342,7 +343,7 @@ async function main() {
     algae.update(frameDt);
     reef.update(frameDt);
     fishes.update(alpha);
-    updateUnderwaterView(scene, camera);
+    underwater.update(scene, camera, frameDt);
     followSun(sun, feet);
   };
   const draw = () => {
