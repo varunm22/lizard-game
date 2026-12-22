@@ -142,18 +142,21 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   Each bird is solid where it's thick (`SolidBody.fitted`: body and head, and a cormorant's neck; wings,
   flippers, feet and tail left out), moved each step; `pushAnimalsOff` runs before the lizard steps.
 Hook `birdTrips()`.
-  The penguin that goes to sea has a nest (`nest.ts`, hook `nest()`, `nestParent`): one egg on the bare
-  lava behind its feet (Galápagos penguins lay in cracks and build nothing). While it's away a Sally
-  Lightfoot crab (the island's crab model and clips) creeps out of the cracks after `WAIT` s and
-  pecks at the egg, breaking it after `PECK_TIME` s at it. The lizard up and about within `SCARE` of the
-  crab sends it running back; standing within `GUARD` of the egg keeps it off. Whole when the parent
-  is back, after the crab came for it: guarded (goal `egg`). The drying cormorant takes a gift of drift
-  seaweed (`seaweed.ts`, hooks `seaweed()`, `placeSeaweed`): a floating clump of the beach's own algae
-  off the point that the lizard noses along (caught on the snout, it goes the way the lizard heads;
-  fronds trail `TRAIL` down, so a swimmer under it catches it too). Brought within `GIFT_REACH` of the
-  cormorant and `EDGE_REACH` of the rock's edge, the bird folds its wings, walks down, takes it in its
+  Two nests on the point (`nest.ts`, hook `nest()`, `nestParent`), each a clutch of two eggs on the bare
+  lava (Galápagos penguins lay two, in cracks, and build nothing). While the penguin that goes to sea is
+  away and the lizard is within `WATCH` (never while it's off elsewhere: user report 2026-12-22, the one
+  egg was lost before it could get there), a Sally Lightfoot crab (the island's crab model and clips)
+  creeps out of the cracks after `WAIT` s for the nearest egg with nobody by it and breaks it after
+  `PECK_TIME` s, then comes for another. The lizard up and about within `SCARE` of the crab sends it
+  running back; standing within `GUARD` of an egg keeps it off that one. The crab kept off by either, and
+  any egg whole when the parent is back: guarded (goal `egg`). Broken eggs are laid again as it next leaves.
+  Either cormorant, standing on its rock, takes a gift of drift seaweed (`seaweed.ts`, hooks `seaweed()`,
+  `placeSeaweed`): a floating clump of the beach's own algae off the point that the lizard noses along
+  (caught on the snout, it goes the way the lizard heads; fronds trail `TRAIL` down, so a swimmer under it
+  catches it too). Brought within `GIFT_REACH` of the bird, on any side (it once had to be within 9 cm of one spot on the
+  rock's edge, and only one bird took it), it washes in as the bird folds its wings, walks down, takes it in its
   bill, carries it to its nest by the rock and displays over it (`courting`: neck snaking, wings half
-  spread) for `DISPLAY_TIME` s, then dries its wings again (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
+  spread) for `DISPLAY_TIME` s, then goes back to what it was doing (goal `gift`). The swimming loops (`SWIM_LOOPS`) keep to open water clear of the point's lava
   (a test samples them); and a bird only swims where there's water under it (`Birds.place` casts
   down past animals and plants): where rock comes up under a swimmer it stands on it, wading in or out.
 
@@ -192,7 +195,7 @@ waterline on the lava. Down, it comes back where it first came ashore (or on the
 did), with the rivals and female reset. Goals (4, `GOAL_COUNT`; side goals only. `chosen` is the objective,
 and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore and claiming a rock
 are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals and bobbing back, knocking a rival off and seeing off a challenger, dropped at the user's ask 2026-12-22): dodge the bull, a pup's
-nudge, guard a penguin's egg from a crab, bring a cormorant seaweed.
+nudge, guard the penguins' eggs from a crab, bring a cormorant seaweed.
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 

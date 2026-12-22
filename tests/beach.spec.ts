@@ -463,14 +463,18 @@ test("the bull leaves a lizard beside his cows alone, until a pup's nudge sets i
   expect(errors).toEqual([]);
 });
 
-test("with the penguin at sea a crab creeps out for its egg; the lizard sends it off and guards the egg till the parent's back", async ({ page }) => {
+test("with the penguin at sea a crab creeps out for its eggs, but only with the lizard about; the lizard sends it off and guards them till the parent's back", async ({ page }) => {
   const errors = await bootBeach(page);
   const r = await page.evaluate(() => {
     const g = window.__beach!;
     const steps = (s: number) => g.advance(Math.round(s * 60));
-    // The lizard well away, the penguin gone to sea.
+    // The lizard far off, the penguin gone to sea: the crab stays put.
     g.teleport(0, 3, 0);
     g.nestParent(false);
+    steps(6);
+    const far = g.nest();
+    // On the point, though not by the nests, it comes out for the nearest egg.
+    g.teleport(3.3, -2.3, 0);
     let seen = '';
     for (let i = 0; i < 200 && g.nest().state !== 'peck'; i++) {
       steps(0.1);
@@ -481,45 +485,71 @@ test("with the penguin at sea a crab creeps out for its egg; the lizard sends it
     g.teleport(pecking.x + 0.08, pecking.z + 0.08, 0);
     steps(0.2);
     const scared = g.nest();
-    // Standing by the egg, it doesn't come again; the parent comes home and the egg's whole.
-    g.teleport(pecking.egg.x + 0.06, pecking.egg.z + 0.06, 0);
-    steps(8);
-    const kept = g.nest();
+    steps(3);
+    // The parent comes home and the eggs are whole.
     g.nestParent(true);
     steps(0.2);
-    return { seen, pecking, scared, kept, after: g.nest(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
+    return { far, seen, pecking, scared, after: g.nest(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
   });
+  expect(r.far).toMatchObject({ state: 'lurk', left: 4 });
   expect(r.seen).toMatch(/^l?cp$/);
   expect(r.pecking.state).toBe('peck');
   expect(r.scared.state).toBe('flee');
   expect(r.scared.scares).toBe(1);
-  expect(r.kept.state).toBe('lurk');
-  expect(r.kept.broken).toBe(false);
+  expect(r.after.left).toBe(4);
   expect(r.after.guarded).toBe(1);
   expect(r.goals).toContain('egg');
   expect(errors).toEqual([]);
 });
 
-test("left alone at the penguin's egg, the crab breaks it", async ({ page }) => {
+test("left alone at the penguins' eggs, the crab breaks one, which doesn't count as guarding them; they're laid again by the next trip", async ({ page }) => {
   const errors = await bootBeach(page);
   const r = await page.evaluate(() => {
     const g = window.__beach!;
-    g.teleport(0, 3, 0);
+    g.teleport(3.3, -2.3, 0);
     g.nestParent(false);
-    for (let i = 0; i < 400 && !g.nest().broken; i++) g.advance(6);
+    for (let i = 0; i < 400 && g.nest().left === 4; i++) g.advance(6);
     const broken = g.nest();
     g.nestParent(true);
     g.advance(12);
-    return { broken, after: g.nest(), goals: g.run().goals.filter((x) => x.done).map((x) => x.id) };
+    const after = g.nest();
+    const goals = g.run().goals.filter((x) => x.done).map((x) => x.id);
+    g.nestParent(false);
+    g.advance(12);
+    return { broken, after, goals, next: g.nest().left };
   });
-  expect(r.broken.broken).toBe(true);
+  expect(r.broken.left).toBe(3);
   expect(r.broken.pecked).toBeGreaterThanOrEqual(5);
   expect(r.after.guarded).toBe(0);
   expect(r.goals).not.toContain('egg');
+  expect(r.next).toBe(4);
   expect(errors).toEqual([]);
 });
 
-test('nosing the drift seaweed to the drying cormorant: it comes down for it, carries it to its nest and displays over it', async ({ page }) => {
+test('the cormorant that goes to sea takes the seaweed too, well off its rock, then goes back to its trips', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const r = await page.evaluate(() => {
+    const g = window.__beach!;
+    g.advance(1);
+    g.placeSeaweed(2.35, -4.45);
+    let seen = '';
+    for (let i = 0; i < 260 && g.seaweed().state !== 'nest'; i++) {
+      g.advance(6);
+      const st = g.seaweed().state;
+      const mark = st === 'display' ? 'D' : st[0];
+      if (!seen.endsWith(mark)) seen += mark;
+    }
+    const taken = g.seaweed();
+    for (let i = 0; i < 150 && g.birdTrips()[1].state === 'ashore'; i++) g.advance(12);
+    return { seen, taken, trip: g.birdTrips()[1].state };
+  });
+  expect(r.seen).toBe('fcDn');
+  expect(r.taken).toMatchObject({ to: 1, given: 1 });
+  expect(r.trip).not.toBe('ashore');
+  expect(errors).toEqual([]);
+});
+
+test('nosing the drift seaweed to the drying cormorant: it sees it and comes down for it, carries it to its nest and displays over it', async ({ page }) => {
   const errors = await bootBeach(page);
   const r = await page.evaluate(() => {
     const g = window.__beach!;

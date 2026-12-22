@@ -71,7 +71,7 @@ export class BeachRun {
     const specs: GoalSpec[] = [
       { id: 'bull', label: "Dodge the bull's charge", met: () => sealions.dodged > 0 },
       { id: 'pup', label: 'Get nudged by a sea lion pup', met: () => sealions.nudges > 0 },
-      { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
+      { id: 'egg', label: "Guard the penguins' eggs from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
       { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
     ];
     this.goals = new Goals(specs);

@@ -21,9 +21,10 @@ const CARRY = 1.05;
 const WATER_DRAG = 1.4;
 /** It floats in water this deep (m); shallower it grounds and stops. */
 const AFLOAT = 0.006;
-/** Brought this near the drying cormorant (m, from its feet), and within `EDGE_REACH` of the rock's edge (m), it comes down to the water for it. */
-export const GIFT_REACH = 0.7;
-export const EDGE_REACH = 0.09;
+/** Brought this near a cormorant standing on its rock (m, from its feet), it comes down to the water for it: noticed well off the rock's edge, on any side. */
+export const GIFT_REACH = 0.75;
+/** Seen, it washes in to the edge where the bird will take it, this fast (m/s). */
+const WASH_SPEED = 0.15;
 /** The cormorant walks to it and back at this pace (m/s), and displays over its new nest this long (s). */
 const FETCH_SPEED = 0.1;
 export const DISPLAY_TIME = 4;
@@ -49,9 +50,10 @@ export class Seaweed {
   given = 0;
   /** Into the current state (s). */
   t = 0;
-  /** Where the cormorant comes down to take it, and its nest by the rock. */
+  /** Which cormorant it's for (of `CORMORANT_ROCKS`), where it comes down to take it, and its nest by the rock. */
+  to = 0;
   readonly pick = new THREE.Vector3();
-  readonly nest: THREE.Vector3;
+  readonly nest = new THREE.Vector3();
   private yaw = 0;
 
   constructor(
@@ -62,16 +64,13 @@ export class Seaweed {
     this.mesh = new THREE.Mesh(clumpGeometry(geometry), clumpMaterial());
     this.mesh.name = 'drift-seaweed';
     scene.add(this.mesh);
-    const home = CORMORANT_ROCKS[0];
-    // The nest a little behind it on the rock, away from the water.
-    this.nest = new THREE.Vector3(home.x + 0.07, 0, home.z + 0.06);
-    this.nest.y = terrainHeight(this.nest.x, this.nest.z);
     this.reset();
   }
 
   reset() {
     this.state = 'adrift';
     this.t = 0;
+    this.to = 0;
     this.vel.x = this.vel.z = 0;
     this.spin = 0;
     this.pos.set(SEAWEED_START.x, WATER_Y - FLOAT, SEAWEED_START.z);
@@ -79,15 +78,18 @@ export class Seaweed {
     this.place();
   }
 
-  /** Whether it's close enough to the drying cormorant (its feet at `bird`) for it to come for it. */
+  /** Whether it's close enough to a cormorant (its feet at `bird`) for it to come for it. */
   near(bird: THREE.Vector3) {
-    if (this.state !== 'adrift' || Math.hypot(this.pos.x - bird.x, this.pos.z - bird.z) > GIFT_REACH) return false;
-    this.edge(bird);
-    return Math.hypot(this.pos.x - this.pick.x, this.pos.z - this.pick.z) < EDGE_REACH;
+    return this.state === 'adrift' && Math.hypot(this.pos.x - bird.x, this.pos.z - bird.z) < GIFT_REACH;
   }
 
-  /** The cormorant has seen it: it goes to the water's edge nearest it, on the rock. */
-  take(bird: THREE.Vector3) {
+  /** Cormorant `to` has seen it: it goes to the water's edge nearest it, on the rock. */
+  take(to: number, bird: THREE.Vector3) {
+    this.to = to;
+    const home = CORMORANT_ROCKS[to];
+    // The nest a little behind it on the rock, away from the water.
+    this.nest.set(home.x + 0.07, 0, home.z + 0.06);
+    this.nest.y = terrainHeight(this.nest.x, this.nest.z);
     this.state = 'fetch';
     this.t = 0;
     this.vel.x = this.vel.z = 0;
@@ -112,6 +114,7 @@ export class Seaweed {
   step(dt: number, bill: THREE.Vector3 | null) {
     this.t += dt;
     if (this.state === 'adrift') this.drift(dt);
+    else if (this.state === 'fetch') this.wash(dt);
     else if (this.state === 'carry' && bill) this.pos.copy(bill);
     else if (this.state === 'display' || this.state === 'nest') this.pos.copy(this.nest);
     this.place();
@@ -129,6 +132,19 @@ export class Seaweed {
 
   /** How fast the cormorant walks fetching and carrying it. */
   static readonly walk = FETCH_SPEED;
+
+  /** In toward `pick`, afloat, as the bird comes down for it. */
+  private wash(dt: number) {
+    const dx = this.pick.x - this.pos.x;
+    const dz = this.pick.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const step = Math.min(WASH_SPEED * dt, Math.max(0, d - CLUMP_R * 0.6));
+    if (d > 1e-4) {
+      this.pos.x += (dx / d) * step;
+      this.pos.z += (dz / d) * step;
+    }
+    this.pos.y = WATER_Y - FLOAT + 0.0015 * Math.sin(this.t * 1.7);
+  }
 
   private drift(dt: number) {
     this.shove(dt);

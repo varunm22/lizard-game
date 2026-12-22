@@ -8,7 +8,7 @@ import { terrainHeight } from '../world/terrain';
 import type RAPIER from '@dimforge/rapier3d';
 import { SolidBody } from '../creatures/solidBody';
 import { CORMORANT_ROCKS, PENGUIN_ROCKS, SWIM_LOOPS } from './layout';
-import { DISPLAY_TIME, Seaweed } from './seaweed';
+import { DISPLAY_TIME, GIFT_REACH, Seaweed } from './seaweed';
 import type { Nest } from './nest';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -379,9 +379,9 @@ export class Birds {
   readonly cormorants: Bird[] = [];
   /** The lizard has swum beside a penguin. */
   nearPenguin = false;
-  /** The penguin's egg the lizard can guard from a crab (`nest.ts`). */
+  /** The penguins' eggs the lizard can guard from a crab (`nest.ts`). */
   nest: Nest | null = null;
-  /** The drift seaweed the lizard can bring the drying cormorant, for its nest (`seaweed.ts`). */
+  /** The drift seaweed the lizard can bring a cormorant, for its nest (`seaweed.ts`). */
   seaweed: Seaweed | null = null;
   /** The cormorant's bill at rest, from its feet (model space, before its turn). */
   private bill = new THREE.Vector3();
@@ -473,7 +473,7 @@ export class Birds {
     const p = this.penguins[1];
     p.begin();
     p.t += dt;
-    for (const trip of this.trips) trip.step(dt, this.surface);
+    for (const trip of this.trips) if (!this.taking(trip.bird)) trip.step(dt, this.surface);
     this.stepGift(dt);
     if (lizard) {
       const near = (b: Bird) => b.swim > 0.5 && Math.hypot(b.pos.x - lizard.x, b.pos.z - lizard.z) < WITH;
@@ -482,58 +482,81 @@ export class Birds {
     this.follow();
   }
 
+  /** Busy with the seaweed: coming for it, carrying it, displaying over it, or walking back to its rock after. */
+  private taking(b: Bird): boolean {
+    const w = this.seaweed;
+    return !!w && w.state !== 'adrift' && b === this.cormorants[w.to] && !(w.state === 'nest' && this.settled);
+  }
+  /** Back on its rock after giving its display. */
+  private settled = false;
+
   /**
-   * The drying cormorant and the drift seaweed. Brought near enough, it folds its wings, walks down to
-   * the water's edge nearest the clump, takes it in its bill, carries it back to its nest by the rock,
-   * lays it down and displays over it (neck snaking, wings half spread), then goes back to drying.
+   * The cormorants and the drift seaweed. Brought near enough to either as it stands on its rock, it
+   * folds its wings, walks down to the water's edge nearest the clump, takes it in its bill, carries it
+   * back to its nest by the rock, lays it down and displays over it (neck snaking, wings half spread),
+   * then goes back to what it was doing.
    */
   private stepGift(dt: number) {
-    const b = this.cormorants[0];
-    const home = CORMORANT_ROCKS[0];
-    b.begin();
-    b.t += dt;
     const w = this.seaweed;
-    let walking = false;
-    let goal = 0;
-    if (w) {
-      g.set(home.x, b.pos.y, home.z);
-      if (w.state === 'adrift' && w.near(g)) w.take(g);
-      const walk = (x: number, z: number) => {
-        const dx = x - b.pos.x;
-        const dz = z - b.pos.z;
-        const d = Math.hypot(dx, dz);
-        const step = Math.min(d, Seaweed.walk * dt);
-        if (d > 1e-4) b.yaw += wrap(Math.atan2(dx, dz) - b.yaw) * Math.min(1, 8 * dt);
-        b.pos.x += (dx / (d || 1)) * step;
-        b.pos.z += (dz / (d || 1)) * step;
-        b.pos.y = this.surface(b.pos.x, b.pos.z);
-        b.stride += step;
-        walking = d > 0.003;
-        return d - step < 0.003;
-      };
-      if (w.state === 'fetch') {
-        if (walk(w.pick.x, w.pick.z) && w.t > 0.3) w.advance();
-      } else if (w.state === 'carry') {
-        if (walk(w.nest.x, w.nest.z) && w.t > 0.4) {
-          w.advance();
-          b.yaw = Math.atan2(home.x - w.nest.x, home.z - w.nest.z) + Math.PI;
-        }
-      } else if (w.state === 'display') {
-        goal = 1;
-        if (w.t > DISPLAY_TIME) w.advance();
-      } else if (w.state === 'nest') {
-        if (walk(home.x, home.z)) b.yaw += wrap(home.yaw - b.yaw) * Math.min(1, 3 * dt);
+    if (w?.state === 'adrift') {
+      this.settled = false;
+      // The nearer one ashore to take it (the other of them comes and goes from the sea).
+      let best = GIFT_REACH;
+      let to = -1;
+      for (const [i, b] of this.cormorants.entries()) {
+        const trip = this.trips.find((t) => t.bird === b);
+        const d = Math.hypot(w.pos.x - b.pos.x, w.pos.z - b.pos.z);
+        if ((!trip || trip.state === 'ashore') && w.near(b.pos) && d < best) [best, to] = [d, i];
       }
-      const busy = w.state === 'fetch' || w.state === 'carry' || w.state === 'display' || (w.state === 'nest' && walking);
-      b.drying = !busy;
-      // Its bill, for the clump carried in it.
-      if (w.state === 'carry') {
-        g.copy(this.bill).applyAxisAngle(UP, b.yaw).add(b.pos);
-        w.step(dt, g);
-      } else w.step(dt, null);
-    } else b.drying = true;
-    b.walk += ((walking ? 1 : 0) - b.walk) * (1 - Math.exp(-8 * dt));
-    b.courting += (goal - b.courting) * (1 - Math.exp(-4 * dt));
+      if (to >= 0) w.take(to, this.cormorants[to].pos);
+    }
+    let carried: THREE.Vector3 | null = null;
+    for (const [i, b] of this.cormorants.entries()) {
+      const taking = this.taking(b);
+      // Coming and going from the sea, its trip steps it.
+      if (!taking && this.trips.some((t) => t.bird === b)) {
+        b.courting *= Math.exp(-4 * dt);
+        continue;
+      }
+      b.begin();
+      b.t += dt;
+      b.drying = !taking;
+      let walking = false;
+      if (taking && w) {
+        const home = CORMORANT_ROCKS[i];
+        const walk = (x: number, z: number) => {
+          const dx = x - b.pos.x;
+          const dz = z - b.pos.z;
+          const d = Math.hypot(dx, dz);
+          const step = Math.min(d, Seaweed.walk * dt);
+          if (d > 1e-4) b.yaw += wrap(Math.atan2(dx, dz) - b.yaw) * Math.min(1, 8 * dt);
+          b.pos.x += (dx / (d || 1)) * step;
+          b.pos.z += (dz / (d || 1)) * step;
+          b.pos.y = this.surface(b.pos.x, b.pos.z);
+          b.stride += step;
+          walking = d > 0.003;
+          return d - step < 0.003;
+        };
+        if (w.state === 'fetch') {
+          if (walk(w.pick.x, w.pick.z) && w.t > 0.3) w.advance();
+        } else if (w.state === 'carry') {
+          if (walk(w.nest.x, w.nest.z) && w.t > 0.4) {
+            w.advance();
+            b.yaw = Math.atan2(home.x - w.nest.x, home.z - w.nest.z) + Math.PI;
+          }
+        } else if (w.state === 'display') {
+          if (w.t > DISPLAY_TIME) w.advance();
+        } else if (walk(home.x, home.z)) {
+          b.yaw += wrap(home.yaw - b.yaw) * Math.min(1, 3 * dt);
+          if (Math.abs(wrap(home.yaw - b.yaw)) < 0.05) this.settled = true;
+        }
+        // Its bill, for the clump carried in it.
+        if (w.state === 'carry') carried = g.copy(this.bill).applyAxisAngle(UP, b.yaw).add(b.pos);
+      }
+      b.walk += ((walking ? 1 : 0) - b.walk) * (1 - Math.exp(-8 * dt));
+      b.courting += ((taking && w?.state === 'display' ? 1 : 0) - b.courting) * (1 - Math.exp(-4 * dt));
+    }
+    w?.step(dt, carried);
   }
 
   /** Every bird's solid body to where this step put it (in its last drawn pose). */
