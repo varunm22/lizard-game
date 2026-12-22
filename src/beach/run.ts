@@ -73,9 +73,6 @@ export class BeachRun {
       { id: 'pup', label: 'Get nudged by a sea lion pup', met: () => sealions.nudges > 0 },
       { id: 'egg', label: "Guard a penguin's egg from a crab", met: () => (birds.nest?.guarded ?? 0) > 0 },
       { id: 'gift', label: 'Bring a cormorant seaweed for its nest', met: () => (birds.seaweed?.given ?? 0) > 0 },
-      { id: 'display', label: "Bob back at a rival's display", met: () => rivals.displaysAnswered > 0 },
-      { id: 'shove', label: "Knock a rival off his rock's top", met: () => rivals.knockOffs > 0 },
-      { id: 'hold', label: 'See off a challenger from your rock', met: () => rivals.defended > 0 },
     ];
     this.goals = new Goals(specs);
   }

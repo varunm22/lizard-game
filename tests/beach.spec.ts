@@ -40,7 +40,7 @@ test('the beach loads: the reef start, the sea lions, the lek and its males, the
   });
   expect(s.birds.filter((b) => b.kind === 'penguin').length).toBe(4);
   expect(s.birds.filter((b) => b.kind === 'cormorant').length).toBe(2);
-  expect(s.run.goals.length).toBe(7);
+  expect(s.run.goals.length).toBe(4);
   // Being chosen is the objective, not a goal.
   expect(s.run.goals.map((x) => x.id)).not.toContain('chosen');
   expect(s.run.objective).toMatchObject({ text: 'Be chosen by a female', done: false });
@@ -145,7 +145,7 @@ test('a curious pup comes over and nudges the lizard, then goes back to its moth
   expect(errors).toEqual([]);
 });
 
-test("standing its ground facing the young male, the lizard bobs back (moving off cuts it short, counting nothing), but bobbing never beats him; up on his rock's top with him off it, it wins the rock, which glows for good; keeping him off it when he comes back is a goal, but no female comes to his rock", async ({ page }) => {
+test("standing its ground facing the young male, the lizard bobs back (moving off cuts it short, counting nothing), but bobbing never beats him; up on his rock's top with him off it, it wins the rock, which glows for good; keeping him off it when he comes back sees him off, but no female comes to his rock", async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {
     const g = window.__beach!;
@@ -202,6 +202,7 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
       return g.rivals().won[0];
     });
     const beaten = { state: g.rivals().males[0].state, owner: g.rivals().owner[0], wins: g.rivals().shoveWins, flat: g.rivals().males[0].flat };
+    const message = document.querySelector('.dunes-message')!.textContent;
     const claimed = { owner: g.rivals().owner[0], won: g.rivals().won };
     // He comes back for it; kept off its top as long, he gives up: that's defending it.
     g.rivalTo(0, 'return');
@@ -209,7 +210,7 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
     takeTop(() => g.rivals().defended > 0, 25);
     const defended = g.rivals().defended;
     steps(2);
-    return { bobbing, flinch, stood, won, ring, beaten, claimed, defended, rivals: g.rivals(), run: g.run() };
+    return { bobbing, flinch, stood, won, ring, beaten, message, claimed, defended, rivals: g.rivals(), run: g.run() };
   });
   expect(r.bobbing).toBeGreaterThan(0);
   expect(r.flinch).toEqual({ display: -1, exchanges: 0 });
@@ -228,7 +229,7 @@ test("standing its ground facing the young male, the lizard bobs back (moving of
   expect(r.rivals.won[0]).toBe(true);
   // The females only come to the old male's rock.
   expect(r.rivals.females.every((f) => f.state === 'bask')).toBe(true);
-  expect(r.run.goals.filter((x) => x.done).map((x) => x.id)).toEqual(expect.arrayContaining(['display', 'hold']));
+  expect(r.message).toContain('Rock 1 won!');
   expect(errors).toEqual([]);
 });
 
@@ -328,14 +329,17 @@ test("face-offs are bodies: a lunge knocks a male back, the seasoned male's lung
     before(0, 0.16);
     steps(0.2, { move: { x: 0, y: 0 }, run: true });
     const ran = g.rivals().lunge;
-    before(0, 0.16);
+    // A little off to one side (10 degrees) and well back, it turns itself onto him.
+    before(0, 0.24);
+    const off = g.player();
+    g.teleport(off.x, off.z, off.yaw + Math.PI / 18);
     let knock = 0;
     let bowledHim = false;
     const phases: (string | null)[] = [];
     g.setInput({ move: { x: 0, y: 0 }, bite: true } as never, 1);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 50; i++) {
       g.advance(1);
-      if (i === 0) g.setInput({ move: { x: 0, y: 0 } } as never, 40);
+      if (i === 0) g.setInput({ move: { x: 0, y: 0 } } as never, 50);
       const now = g.rivals();
       if (now.lunge !== phases[phases.length - 1]) phases.push(now.lunge);
       knock = Math.max(knock, now.males[0].knock);

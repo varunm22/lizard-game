@@ -168,6 +168,10 @@ export async function beach() {
     warmth: () => vitals.warmth,
     fullness: () => vitals.fullness,
   });
+  // Lunging hungry: a word that it's weak (the push and lunge are, see stamina).
+  rivals.onRear = () => {
+    if (vitals.fullness < FED_ENOUGH) beachHud.hungry();
+  };
   const run: BeachRun = new BeachRun(player, wounds, vitals, sealions, rivals, birds);
   sealions.prey = run.prey;
   // The bull sees rival males off his beach too: that's what gets the old male off his rock.
@@ -232,7 +236,7 @@ export async function beach() {
   rivals.onEvent = (what, rock) => {
     const say: Record<string, [string, string]> = {
       answered: ['', ''],
-      won: ['His rock is yours!', 'He slinks off to sulk.'],
+      won: ['', ''],
       oldBeaten: ['The old male gives up!', 'He quits the lek.'],
       claimed: ['', ''],
       defended: ['Seen off!', 'He goes off to sulk.'],
@@ -243,7 +247,11 @@ export async function beach() {
       chosen: ['', ''],
       female: ['', ''],
     };
-    const [t, d] = what === 'claimed' && rock === OLD_ROCK ? ['The best rock!', 'A female will come over. Face her and hold still to bob for her.'] : say[what];
+    // Which rock it is, counting west to east by how tough its male is; until the best one's won, where to look next.
+    const better = rivals.won[OLD_ROCK] ? '' : 'But the females seem to be around a better one.';
+    const claimed: [string, string] =
+      rock === OLD_ROCK ? ['The best rock!', 'A female will come over. Face her and hold still to bob for her.'] : [`Rock ${rock === 0 ? 1 : 2} won!`, better];
+    const [t, d] = what === 'claimed' ? claimed : say[what];
     if (t) flashMessage(t, d);
   };
   runKeys('beach', run);
@@ -278,11 +286,10 @@ export async function beach() {
   const tick = (dt: number) => {
     let input = forcedInput ? { ...frameInput, ...forcedInput } : frameInput;
     rawInput = input;
-    // F: a bite, or, with no algae in reach and a male fighting it close by, rearing up to lunge at him.
+    // F: rearing up to lunge at a rival male close by, or else a bite (algae in reach goes before a beaten male).
     if (input.bite && !wounds.down) {
-      if (feeding.inReach() || !rivals.lungeable) feeding.bite();
-      // Lunging hungry: a word that it's weak (the push and lunge are, see stamina).
-      else if (rivals.rearUp() && vitals.fullness < FED_ENOUGH) beachHud.hungry();
+      if (rivals.lungeFirst || (rivals.lungeTarget() && !feeding.inReach())) rivals.rearUp();
+      else feeding.bite();
     }
     // Bowled over by a rival's lunge, it scrambles: a little say in where it goes, no running or lunging.
     if (run.held) input = { ...input, ...still };
@@ -347,7 +354,7 @@ export async function beach() {
     algae.update(frameDt);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
-    canEat = !wounds.down && !!feeding.inReach();
+    canEat = !wounds.down && !rivals.lungeFirst && !!feeding.inReach();
     eatPrompt(canEat, 'to eat');
     markers.update(frameDt, camera.position);
     for (const [i, won] of rivals.won.entries()) glowStates[i] = won ? 'claimed' : 'held';

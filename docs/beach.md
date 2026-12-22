@@ -79,11 +79,14 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   through each other's (`RIVAL_GROUP`): only the drawn bodies meet (user report 2026-12-21: the two
   physics bodies blocking each other under the drawn ones made the lizard freeze and stutter). The lizard pushes
   walking forward into him (× `vigour(warmth)` × `stamina(fullness)`), and braces standing (`LIZARD_BRACE`). A lunge
-  (F, `rearUp`, the males' own move, user ask 2026-12-22; Shift only runs) needs a male fighting or
-  chasing it within `REAR_NEAR` and no algae in reach, or F is a bite. It rears up (`REAR_TIME`, only
+  (F, `rearUp`, the males' own move, user ask 2026-12-22; Shift only runs) works with any male within `REAR_NEAR`,
+  whatever he's doing (`lungeTarget`; algae in reach goes before a beaten one), or else F is a bite. Pressed
+  while reeling it still counts for `REAR_BUFFER`. It turns itself up to `REAR_AIM` (10 degrees, user ask) onto the nearest. It rears up (`REAR_TIME`, only
   turning, off balance), then springs forward (`REAR_SPRING` clears a rock's steep foot, `REAR_SPEED`,
-  `REAR_LUNGE_TIME`), hitting `REAR_POWER` times as hard and hardly weaker uphill (`REAR_SLOPE`), up to
-  `REAR_KNOCK_MAX` by his weight; hook `rivals().lunge`. One that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
+  for `REAR_LUNGE_FAR` or at most
+  `REAR_LUNGE_TIME`, its speed kept up so the rock's rim doesn't stop it short; right up against him it doesn't spring, or it
+  went clean over him; it pulls up on impact, `REAR_STOP`), hitting `REAR_POWER` times as hard and hardly weaker uphill (`REAR_SLOPE`), up to
+  `REAR_KNOCK_MAX` by his weight, a bowled male staying down `Temper.down`; hook `rivals().lunge`. One that lands within `LUNGE_REACH` knocks him back (`butt`: less against a
   braced male head on, half again more off balance), with a bounce off a braced heavier one; one
   that misses with a male near leaves it off balance (`MISS_TIME`). A knock eases off at
   `KNOCK_EASE`; at `TUMBLE` or faster the one hit tumbles (`TUMBLE_TIME`: no push or brace, and the
@@ -117,8 +120,8 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   (pushing and walking alone don't win it in 30 s); the old male can't be shoved off head on nor
   outrun back to his rock. Caught by the bull he's `routed`: he runs off past the females (`ROUTED_SPOTS`) and stays
   away for the run. A vacant rock is won the same way, up on its top for `HOLD_TIME`; a male who
-  comes back for it and is kept off its top as long gives up (`defended`, a goal), and up there as
-  long while the lizard's off it, takes it back. Only the old male's rock (`OLD_ROCK`, the middle,
+  comes back for it and is kept off its top as long gives up (`defended`), and up there as
+  long while the lizard's off it, takes it back. Winning either of the others says "Rock 1 won!" (or 2) and that the females are around a better one. Only the old male's rock (`OLD_ROCK`, the middle,
   nearest them) brings a female over; two displays to her (`COURTSHIP`, standing still facing her) and she chooses the lizard:
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
   and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
@@ -186,11 +189,10 @@ rock until a rival is beaten), the seasoned one next, then the old male; claim h
 
 ready → running (first move) → caught or home (chosen). Ashore once up on the sand, or past the
 waterline on the lava. Down, it comes back where it first came ashore (or on the reef if it never
-did), with the rivals and female reset. Goals (7, `GOAL_COUNT`; side goals only. `chosen` is the objective,
+did), with the rivals and female reset. Goals (4, `GOAL_COUNT`; side goals only. `chosen` is the objective,
 and an old saved `chosen` goal counts as it, `OLD_FINISH_GOAL`; coming ashore and claiming a rock
-are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals): dodge the bull, a pup's
-nudge, guard a penguin's egg from a crab, bring a cormorant seaweed, bob back at a rival's display, knock a rival off his rock's top (`knockOffs`), see off a
-challenger.
+are steps toward it, dropped as goals and ignored if saved, `RETIRED_GOALS`, as are the old swim-with-a-bird goals and bobbing back, knocking a rival off and seeing off a challenger, dropped at the user's ask 2026-12-22): dodge the bull, a pup's
+nudge, guard a penguin's egg from a crab, bring a cormorant seaweed.
 
 ## Tests (`tests/beach.spec.ts`, `window.__beach`)
 

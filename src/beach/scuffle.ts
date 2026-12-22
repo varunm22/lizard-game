@@ -84,14 +84,16 @@ export interface Temper {
    * slowly, and comes off his rock to chase an intruder away.
    */
   tactic: 'rush' | 'lunge' | 'wall';
+  /** Bowled over by the lizard's lunge, he's down this long (s): the lighter, the longer. */
+  down: number;
   /** His rock is won by being up on its top, him off it, this long (s); his retaking it, the same. */
   hold: number;
 }
 
 export const TEMPERS = {
-  young: { mass: 1, brace: 0.15, push: 1.1, turn: 3, tactic: 'rush', hold: 1.5 },
-  seasoned: { mass: 1.69, brace: 0.8, push: 0.9, turn: 2.4, tactic: 'lunge', hold: 1.8 },
-  old: { mass: 3.06, brace: 1.2, push: 1.0, turn: 0.8, tactic: 'wall', hold: 3.5 },
+  young: { mass: 1, brace: 0.15, push: 1.1, turn: 3, tactic: 'rush', down: 1.3, hold: 1.5 },
+  seasoned: { mass: 1.69, brace: 0.8, push: 0.9, turn: 2.4, tactic: 'lunge', down: 0.7, hold: 1.8 },
+  old: { mass: 3.06, brace: 1.2, push: 1.0, turn: 0.8, tactic: 'wall', down: 0.55, hold: 3.5 },
 } as const satisfies Record<string, Temper>;
 
 /** At strength 1 over the other's, the weaker is slid back this fast (m/s). */
