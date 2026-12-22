@@ -9,22 +9,47 @@ Won, the end screen sends it on (C) to the dunes, where its young hatch.
 ## Layout (`src/beach/layout.ts`)
 
 A 12 m square, sea to the north (-z). North to south: open sea and a lava reef just awash where the
-lizard starts (`START`); the white coral-sand beach (`shoreZ`), its waterline patrolled by the bull
+lizard starts (`START`), a heap whose blocky talus runs out `REEF_SKIRT` (50 cm) to the sea floor; the white coral-sand beach (`shoreZ`), its waterline patrolled by the bull
 (`BULL_BEAT`, `onBullStretch`), cows and pups lying above it (`COWS`, `PUPS`); the low lava field
 (`fieldZ`) with the three display rocks (`DISPLAY_ROCKS`, tops 5 cm up, low enough to climb straight
 onto), the rivals' sulking spots and the females at its back. West a rocky lava shore (`westX`),
 east a lava point (`pointX`) with tide pools, where the penguins and cormorants stand. The terrain
 uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the whole stage as sea.
 
+The lava is Española's old jointed basalt, not smooth flows: `lavaBlocks` cracks it into slabs
+about 24 cm across (`joints`, a jittered grid of block centres) standing up to 2.2 cm proud and
+tilted each its own way, sloping into the joints so the ground stays continuous, with finer
+fractures across them; the detail fades out past the walls (`detail`). `beachColour` gives each block
+its own grey (some rusty brown), weathers its high side grey, darkens the joints (sand-filled near the
+beach), adds a salt crust a hand above the waterline, grey-white lichen on the field and guano under
+the birds, and keeps a crisp edge where rock meets sand. The sand has swash lines, flipper-printed
+haul-out tracks up from the sea to each cow (`tracks`), lava grit by the rock, and ripples under the
+water (height and colour). The rise behind the field is dusty scrub. Props add rounded shore boulders
+(their own random stream, `SEED + 11`, so nothing else moves) and drawn-only cobble drifts on the sand
+along the lava's edge.
+
 ## Creatures
 
 - **Sea lions** (`sealions.ts`, `sealionBody.ts`, model `assets-src/sea_lions.py`): three rigs in
-  one GLB (cow 0.30 m, bull 0.44 m, pup 0.17 m: a fifth of real size, the tortoise's convention). A
-  free rig (`render/freePose.ts`) posed each frame from a few numbers: `lift` (lying to propped up),
-  `gait` (galumphing, the hind flippers turned forward), `swim` (fore-flippers beating), `look`,
-  `nod`, `jaw`. Propped up, the hindquarters and belly stay on the sand and the body curves up
-  through the chest (the spine turns add up down the chain, so a big turn low down lifts the whole
-  body off the sand like a plank). Ashore each lies along the slope under it (`SeaLion.tilt`, level
+  one GLB (cow 0.30 m, bull 0.44 m, pup 0.17 m: a fifth of real size, the tortoise's convention),
+  built front-heavy like the real animal (girth in the chest and shoulders, a long thick neck, slim
+  hips), with whisker pads and whiskers, long leathery fore-flippers with digit ridges, five-toed
+  scalloped hind flippers, and the coat painted in vertex colours (countershaded, mottled, dark eye
+  rings and nose). A free rig (`render/freePose.ts`) posed each frame from a few numbers: `lift`
+  (lying to propped up), `gait` (walking), `swim` (fore-flippers beating), `look`, `nod`, `jaw`,
+  `curl` (lying in a crescent). Propped up, the hindquarters and belly stay on the sand and the
+  body rises steeply through the chest onto straight fore-flippers, the hind flippers splayed (the
+  spine turns add up down the chain, so a big turn low down lifts the whole body off the sand like
+  a plank; the spine-to-chest weights blend over a long stretch so the back curves rather than
+  kinks). Walking, a sea lion is up on all four flippers, the hind ones turned forward under the
+  hips, the body swaying side to side with each step and the neck swinging against it. Charging,
+  the bull gallops (`run`, 0..1): a transverse gallop with the hind flippers landing together and
+  the fore-flippers just out of step, the spine arching (hind feet swung under the belly) and
+  extending (fore-flippers reaching out) each bound, the whole body rising and falling, stretched
+  out low with the neck reaching forward and the head bobbing up and down. Swimming, the
+  fore-flippers fly: a power stroke down and back that ends pressed to the sides (`POWER` of
+  `STROKE_TIME`), a glide, then a recovery out to the sides; the hind flippers trail together as a
+  rudder, and `bend` curves the body round a turn from hips to head. `beat` is the stroke's pulse. Ashore each lies along the slope under it (`SeaLion.tilt`, level
   afloat). Its solid body is one capsule across the trunk per slice, rump to head, fitted at load to
   the mesh's trunk vertices (`fitParts`, flippers left out) and moved each step to where the pose put
   that slice (`partAt`); all on one kinematic body in `ANIMAL_GROUP`, like every creature's `SolidBody` (solid; the lizard can climb on).
@@ -35,7 +60,7 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   surfacing every `DIVE_TIME` to breathe for `BREATH_TIME`. `under` blends floating to swimming deep.
   A lizard on his stretch within `NOTICE` gets a
   rear-and-bark (`REAR_TIME`, HUD "watched") then a charge (`CHARGE_SPEED`, slow to turn,
-  `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` takes
+  `CHARGE_TIME` 6 s at most). Once charging the lizard he's committed: he follows it off his stretch, up to `OVERRUN` past `BULL_STRETCH`, and gives up only on a hit, at `CHARGE_TIME`, or when it's `GIVE_UP` away or in the water, so walking away gets it caught and only running (0.6 m/s against his 0.42) or swimming escapes. His muzzle within `HIT_REACH` (a snapping lunge) takes
   `VITALS.bullHit` (60% of health, user ask 2026-12-22; cause `'sealion'`) and shoves the lizard aside. A charge or warning that ends
   without a hit counts as dodged. He won't charge into his own cows: anything within `COW_SHELTER`
   of a cow (past half her length) is left alone (`sheltered`). A rival male out on his stretch is
@@ -127,12 +152,20 @@ uses `CELLS` 384 like the lagoon; `OCEAN_X0` is -12 so the shore code treats the
   the run is won. Below `WARM_ENOUGH` (0.5) warmth no display counts (event `'cold'`), and the push
   and lunge are weak (`vigour`, down to 0.4). Hungry, they're weak too (`stamina`: full strength from
   `FED_ENOUGH` 0.5 fullness, down to 0.55 at 0.1; a lunge while hungry pops a small "Hungry" tag over the lizard, `BeachHud.hungry`; no objective hint for it).
-- **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`): Galápagos penguins
+- **Seabirds** (`birds.ts`, `assets-src/penguin.py`, `assets-src/cormorant.py`; each body is one
+  piece lofted tail to bill along a curve, `rigged.curve_loft`, painted in vertex colours: the
+  penguin's thin white face line, collar, chest band and speckles; the cormorant's scaled brown
+  back, ragged stub wings, turquoise eye and hooked bill; the drying cormorant holds its wings
+  straight out from the shoulders, `WING_REST`): Galápagos penguins
   (one standing, two swimming loops low in the water, head up) and flightless cormorants (one holding
   its stubby wings out to dry). One of each goes to sea and back (`Trip`, `TRIPS`), the way its
   species does: down to the water's edge or the top of a drop to it (`plan`), the penguin waddling
   and hopping in headfirst, the cormorant leaning out and sliding in breast first. At sea they swim
-  an oval kept clear of rock and dive now and then; the cormorant rides low, back awash, neck up in
+  an oval kept clear of rock, meandering off it in long smooth curves where the water's open
+  (`room` is judged ahead, so they ease back before rock comes under them), heading, banking into
+  their turns (`bank`) and climbing (`climb`) from how they actually move. The penguin dives now and
+  then; the cormorant forages, mostly under water (8 s dives with a few seconds' breather between,
+  each started with a leap up and over headfirst, `plunge`), its neck leading into its turns. At the surface it rides low, back awash, neck up in
   an S, kicking with both feet together, wings folded. Under water the cormorant zooms: burst-and-glide
   strokes of both feet together (a quick stroke back, a glide with the feet stretched behind, a recovery;
   after the great cormorant's 1.6 Hz cycle, J Exp Biol 207:2101), surging with each, the body a little

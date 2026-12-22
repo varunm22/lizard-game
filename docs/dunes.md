@@ -22,7 +22,11 @@ plants, lizard model) are reused unchanged.
 
 - `src/level.ts` reads the URL. `terrainHeight` and the ground colours dispatch on it
   (`src/world/terrain.ts`), so `Water`, the camera and the controller work without knowing the level.
-  The dunes' sand ripples are drawn per pixel (`sandShader.ts`) from an `aSand` vertex attribute.
+  The dunes' sand ripples are drawn per pixel (`sandShader.ts`) from an `aSand` vertex attribute,
+  with dark heavy-mineral grains lying in their troughs and soft paler patches; `aLava` gives the open
+  lava pahoehoe ropes and seams per pixel (`floorDetail` from `src/render/lavaDetail.ts`). A strand line
+  of dried wrack and bleached sticks lies along the cove's high-tide mark (`strandLine` in `props.ts`,
+  drawn only, its own random stream).
 - `src/dunes/main.ts` is the level's own main: same fixed-step loop, `?test` driving and
   `advance`/`frame` as the island's. Test hooks are `window.__dunes` (`DunesTestHooks` in
   `src/debug/testHooks.ts`, built in `createDunesHooks.ts`); `window.__game` isn't set.
@@ -42,10 +46,16 @@ run is won, at the edge of the adults. `SAFE_POINTS` are rock crevices at the we
 boulders either side (`props.ts`). `RACER_HOMES` are spots round the knolls (only on the far side
 of the safe points' knolls) and on the shore rocks. `DUNES_EDGE` keeps animals and props off the walls.
 
+The lava is Fernandina's young pahoehoe (`pahoehoe` in `src/world/basalt.ts`, shared with the beach's
+jointed blocks, `lavaCells`): lobes about 42 cm across, each a low dome up to 2 cm, cracked open
+along the seams between them, with ropy folds across their skins; each lobe its own shade, fresh
+black, weathered grey or rusty, the seams darkest.
+
 ## Racer snakes (`snakeBody.ts`, `racers.ts`, `assets-src/snake.py`)
 
 - Model: 0.9 m (adults reach ~1.3 m), ~1.8 cm wide at midbody, from photos. 46 spine bones plus head
-  and tongue; two colour forms (spotted, striped) side by side in one texture, picked by `map.offset`.
+  and tongue; two colour forms (spotted, striped) side by side in one texture, picked by `map.offset`; the
+  spotted form is pale buff-grey with dark brown blotches, as in iNaturalist photo 32762515.
 - Body: follow-the-leader. The neck's path is recorded (`crawlTo`), each bone is placed its own arc
   back along it, so the body slides along its own track. Lateral undulation is a heading sway that
   advances with distance crawled (`wave` 0.34 m, `sway` 0.8 rad: two or three waves along the body,

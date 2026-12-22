@@ -107,8 +107,10 @@ TEX_H = 2048  # along it
 # line down each side of the back. Both have cream lips, a paler belly and pale nape spots. The
 # texture holds both side by side; each snake's material shows one half.
 FORMS = {
-    'spotted': dict(back='#6c6253', flank='#5d5446', belly='#b9b19c', mark='#2b241d', line=None,
-                    head='#4f463a', lip='#d9cfb4', nape='#cfc6aa'),
+    # Pale buff-grey with dark brown blotches (iNaturalist photo 32762515), so it reads against the sand
+    # as the real snake does, not as a dark rope.
+    'spotted': dict(back='#9a8f7b', flank='#8c8170', belly='#d3cbb5', mark='#4a3c2f', line=None,
+                    head='#7b705f', lip='#ddd4bb', nape='#d8cfb4'),
     'striped': dict(back='#2f2924', flank='#2a2420', belly='#9d968a', mark=None, line='#c4bea6',
                     head='#2a2420', lip='#cfc7ac', nape='#bdb69d'),
 }

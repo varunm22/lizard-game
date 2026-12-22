@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ridgedNoise, smoothstep, valueNoise } from '../world/noise';
+import { lavaCells } from '../world/basalt';
 import { lavaRelief, WATER_Y } from '../world/shore';
 
 /**
@@ -122,6 +123,14 @@ const REEFS = [
   { x: 0.9, z: -3.6, r: 0.25, top: W - 0.11 },
 ] as const;
 
+/** How far a reef's talus flanks run out past its top before reaching the sea floor (m). */
+const REEF_SKIRT = 0.5;
+
+/** Distance from a reef's middle, its outline wandering so the talus spreads unevenly (m). */
+function reefDistance(x: number, z: number, r: { x: number; z: number }): number {
+  return Math.hypot(x - r.x, z - r.z) + 0.22 * (valueNoise(x / 0.3 + 3, z / 0.3 - 8, 73) - 0.5);
+}
+
 /** How far below the surface the open sea floor lies (m). */
 const SEA_FLOOR = 0.34;
 
@@ -132,7 +141,7 @@ export function beachLava(x: number, z: number): number {
   const point = smoothstep(-0.03, 0.05, x - pointX(z) + ragged) * smoothstep(POINT_TIP - 0.05, POINT_TIP + 0.15, z + ragged * 0.5);
   const field = smoothstep(-0.05, 0.08, z - fieldZ(x) + ragged);
   let lava = Math.max(west, point, field);
-  for (const r of REEFS) lava = Math.max(lava, smoothstep(0.03, -0.04, Math.hypot(x - r.x, z - r.z) - r.r + ragged));
+  for (const r of REEFS) lava = Math.max(lava, smoothstep(0.03, -0.04, reefDistance(x, z, r) - r.r - REEF_SKIRT));
   return lava;
 }
 
@@ -146,12 +155,35 @@ function sandHeight(x: number, z: number): number {
     return W + 0.004 + rise + ripples;
   }
   const out = -s;
-  return W - 0.035 * smoothstep(0, 0.35, out) - (SEA_FLOOR - 0.035) * smoothstep(0.5, 2.0, out) + ripples + 0.02 * valueNoise(x / 0.8 + 3, z / 0.8, 74) * smoothstep(1, 2, out);
+  // Under water the swell combs the sand into ripples running along the shore.
+  const ripple = 0.0018 * Math.sin((out + 0.05 * valueNoise(x / 0.5, z / 0.5, 86)) * ((2 * Math.PI) / 0.09)) * smoothstep(0.15, 0.6, out) * smoothstep(3, 2, out);
+  return ripple + W - 0.035 * smoothstep(0, 0.35, out) - (SEA_FLOOR - 0.035) * smoothstep(0.5, 2.0, out) + ripples + 0.02 * valueNoise(x / 0.8 + 3, z / 0.8, 74) * smoothstep(1, 2, out);
+}
+
+/** Española's lava is old, jointed basalt: it has cracked into blocks and slabs a hand or two across (about the lizard's length here), each tilted a little its own way, with joints between them, and weathered rough (`lavaCells`). */
+const joints = lavaCells;
+
+/** How much of the jointed-block detail to keep at (x, z): all of it in play, fading off past the walls where the ground is coarse. */
+const detail = (x: number, z: number) => smoothstep(6.6, 5.8, Math.max(Math.abs(x), Math.abs(z)));
+
+/**
+ * The blocks' relief (m) over the lava: each block a slab standing up to 2.2 cm proud, sloping down
+ * at its sides into the joints round it (so the ground stays one continuous surface), with smaller
+ * fractures across the big blocks and the rough skin of the rock over all.
+ */
+export function lavaBlocks(x: number, z: number): number {
+  const k = detail(x, z);
+  if (k <= 0) return 0;
+  const big = { ...joints(x, z, 0.24, 81, 1.3) };
+  const slab = (0.006 + 0.016 * big.rise) * smoothstep(0, 0.07, big.edge);
+  const small = joints(x + 0.37, z - 0.21, 0.1, 85, 1.3);
+  const crack = 0.004 * smoothstep(0.1, 0, small.edge) * smoothstep(0.05, 0.12, big.edge);
+  return k * (slab - crack + 0.003 * small.rise * smoothstep(0, 0.2, small.edge));
 }
 
 /** The lava's own surface: low and ragged on the shores and the point, rising across the field. */
 function lavaHeight(x: number, z: number): number {
-  const relief = lavaRelief(x, z, 0.02);
+  const relief = lavaRelief(x, z, 0.008) + lavaBlocks(x, z);
   const tumuli = 0.025 * smoothstep(0.35, 0.8, valueNoise(x / 0.8 + 3, z / 0.8 + 1, 75));
   // The field: from the top of the beach it climbs gently south, a few low tumuli on it.
   const inField = z - fieldZ(x);
@@ -183,7 +215,12 @@ export function beachHeight(x: number, z: number): number {
     }
     for (const r of REEFS) {
       const d = Math.hypot(x - r.x, z - r.z);
-      if (d < r.r + 0.1) top = Math.max(top, r.top + lavaRelief(x, z, 0.012) - 0.06 * smoothstep(r.r - 0.08, r.r + 0.1, d));
+      // A reef is a heap of lava, not a column: its flanks fall away in a rough, blocky talus to the sea floor.
+      if (d < r.r + REEF_SKIRT + 0.15) {
+        const t = smoothstep(r.r - 0.08, r.r + REEF_SKIRT - 0.06, Math.max(d, reefDistance(x, z, r)));
+        const drop = (r.top - (W - SEA_FLOOR)) * Math.pow(t, 0.75);
+        top = Math.max(top, r.top - drop + lavaRelief(x, z, 0.006 + 0.03 * t) + 0.6 * lavaBlocks(x, z) * (1 - 0.4 * t) - 0.06 * smoothstep(r.r - 0.08, r.r + 0.1, d) * (1 - t));
+      }
     }
     h = h + (Math.max(h, top) - h) * lava;
   }
@@ -212,32 +249,100 @@ const SAND = new THREE.Color(0xf1e9d6);
 const SAND_SHADE = new THREE.Color(0xe2d6bb);
 const WET_SAND = new THREE.Color(0xcabda0);
 const BED_SAND = new THREE.Color(0xd9ceb1);
-const LAVA = new THREE.Color(0x2a2827);
-const LAVA_CREST = new THREE.Color(0x575049);
+/** Fine dark grains and bits of weed the swash leaves in thin lines along the beach. */
+const SWASH = new THREE.Color(0xb9ab8c);
+/** Sand churned and printed where the sea lions haul out and drag themselves up the beach. */
+const TRACK = new THREE.Color(0xd6c8a8);
+/** Grey-black basalt, each block a little different; weathered grey on its tops and edges, darkest in the joints. */
+const LAVA = new THREE.Color(0x3b3b3d);
+const LAVA_BROWN = new THREE.Color(0x40352f);
+const LAVA_CREST = new THREE.Color(0x7a7671);
+const LAVA_JOINT = new THREE.Color(0x1b1a1a);
 const LAVA_WET = new THREE.Color(0x1f1d1d);
-const LAVA_DUST = new THREE.Color(0x5a5450);
-const GUANO = new THREE.Color(0xd8d5cc);
+/** Salt crust in the splash zone, grey-white lichen out on the field. */
+const SALT = new THREE.Color(0x8f8d88);
+const LICHEN = new THREE.Color(0x9a9a8c);
+const GUANO = new THREE.Color(0xdcd9d0);
+/** The low scrubby rise behind the field, seen through the haze. */
+const SCRUB = new THREE.Color(0x8a8068);
+const SCRUB_GREEN = new THREE.Color(0x7c8159);
 const tmp = new THREE.Color();
+
+/** Darkened sand where a sea lion has hauled out: its body's furrow, flipper prints either side, up from the sea to where it lies. */
+function tracks(x: number, z: number): number {
+  let t = 0;
+  for (const c of COWS) {
+    if (z > c.z || z < shoreZ(c.x) - 0.1) continue;
+    // Up the beach roughly straight, wandering a little.
+    const mid = c.x + 0.12 * Math.sin(z * 2.3 + c.x * 5) * smoothstep(c.z, c.z - 0.4, z);
+    const off = Math.abs(x - mid);
+    if (off > 0.12) continue;
+    const furrow = smoothstep(0.05, 0.02, off) * 0.5;
+    // Flipper prints, left and right in turn, every 9 cm.
+    const ph = (z / 0.09) % 1;
+    const side = Math.floor(z / 0.09) % 2 === 0 ? 1 : -1;
+    const at = Math.hypot(x - (mid + side * 0.08), ((ph < 0 ? ph + 1 : ph) - 0.5) * 0.09);
+    const print = smoothstep(0.03, 0.015, at);
+    t = Math.max(t, Math.max(furrow, print) * smoothstep(c.z + 0.05, c.z - 0.25, z));
+  }
+  return t;
+}
 
 /** Colour of the beach's ground at (x, z), height y, into `c`. */
 export function beachColour(x: number, z: number, y: number, c: THREE.Color) {
   // White coral sand, faintly patchy, darker where the waves wet it and on the sea floor.
   c.copy(SAND).lerp(SAND_SHADE, smoothstep(0.1, 0.6, valueNoise(x / 0.6 + 1, z / 0.6 - 4, 77)) * 0.7);
+  const s = z - shoreZ(x);
+  // Swash lines: the high reaches of the last few waves, each a thin wavering line of fine dark grains.
+  if (s > 0 && s < 0.7) {
+    const at = s + 0.035 * valueNoise(x / 0.25, 3, 87);
+    const line = Math.abs(((at / 0.16) % 1) - 0.5) * 0.16;
+    c.lerp(SWASH, smoothstep(0.009, 0.002, line) * 0.55 * smoothstep(0.7, 0.2, s) * (0.6 + 0.4 * valueNoise(x / 0.12, z / 0.12, 88)));
+  }
+  const tr = tracks(x, z);
+  if (tr > 0) c.lerp(TRACK, tr * 0.8);
   const wet = smoothstep(W + 0.012, W + 0.002, y);
   c.lerp(WET_SAND, wet);
-  if (y < W) c.lerp(BED_SAND, smoothstep(W, W - 0.05, y));
+  if (y < W) {
+    c.lerp(BED_SAND, smoothstep(W, W - 0.05, y));
+    // The ripples' crests pale, their troughs collecting darker grains.
+    const out = -s;
+    const ripple = Math.sin((out + 0.05 * valueNoise(x / 0.5, z / 0.5, 86)) * ((2 * Math.PI) / 0.09));
+    c.lerp(ripple > 0 ? SAND : SWASH, Math.abs(ripple) * 0.25 * smoothstep(0.15, 0.6, out) * smoothstep(3, 2, out));
+  }
   const lava = beachLava(x, z);
   if (lava > 0) {
-    // Ropy crests weathered lighter, pits and the wet edge darker; the field dusty, and splashed
-    // white where the birds stand on the point.
+    // Lava grit washed onto the sand near the rock.
+    c.lerp(LAVA_CREST, smoothstep(0.55, 0.85, valueNoise(x / 0.03, z / 0.03, 89)) * smoothstep(0, 0.5, lava) * 0.6);
+    const k = detail(x, z);
+    const big = { ...joints(x, z, 0.24, 81, 1.3) };
+    // Each block its own shade of grey-black, some rusty brown, its high side weathered grey.
+    tmp.copy(LAVA).lerp(LAVA_BROWN, smoothstep(0.1, 0.8, valueNoise(x / 0.9 + 4, z / 0.9, 90)) * 0.8 + 0.2 * big.id);
+    tmp.lerp(LAVA_CREST, k * (0.3 + 0.25 * big.id) * big.rise * smoothstep(0.04, 0.2, big.edge));
+    // Rough skin: the old ropy crests and pitting.
     const crest = smoothstep(0.7, 0.95, ridgedNoise(x / 0.22 + 3, z / 0.22 - 8, 11));
-    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.06 + 9, z / 0.06 - 2, 33));
+    const pit = smoothstep(0.35, 0.8, valueNoise(x / 0.04 + 9, z / 0.04 - 2, 33));
+    tmp.lerp(LAVA_CREST, crest * 0.5).lerp(LAVA_JOINT, 0.35 * pit);
+    // The joints and fractures, dark; near the beach the joints are full of sand.
+    const small = joints(x + 0.37, z - 0.21, 0.1, 85, 1.3);
+    const joint = k * Math.max(smoothstep(0.06, 0, big.edge), 0.7 * smoothstep(0.08, 0, small.edge) * smoothstep(0.05, 0.12, big.edge));
+    const sandy = smoothstep(0.95, 0.4, lava) + 0.6 * smoothstep(1.2, 0.3, Math.abs(z - fieldZ(x))) * smoothstep(0, 0.4, valueNoise(x / 0.5, z / 0.5, 91));
+    tmp.lerp(joint > 0 && sandy > 0.3 && y > W ? SAND_SHADE : LAVA_JOINT, joint * 0.85);
+    // Splash zone: a dull salt crust a hand above the waterline; out on the field, grey-white lichen.
+    const splash = smoothstep(W + 0.004, W + 0.015, y) * smoothstep(W + 0.06, W + 0.03, y) * smoothstep(-0.1, 0.4, valueNoise(x / 0.15, z / 0.15, 92));
+    tmp.lerp(SALT, splash * 0.4);
+    const inField = z - fieldZ(x);
+    const lichen = smoothstep(0.3, 1.2, inField) * smoothstep(0.45, 0.75, valueNoise(x / 0.07 + 1, z / 0.07 + 5, 93)) * big.rise;
+    tmp.lerp(LICHEN, lichen * 0.55);
     const wetLava = smoothstep(0.012, -0.004, y - W);
-    tmp.copy(LAVA).lerp(LAVA_CREST, crest).lerp(LAVA_WET, Math.max(wetLava, 0.6 * pit));
-    const dust = smoothstep(0, 1.5, z - fieldZ(x)) * smoothstep(0.1, 0.7, valueNoise(x / 0.4 + 2, z / 0.4, 78));
-    tmp.lerp(LAVA_DUST, dust * 0.25);
-    const guano = smoothstep(0.55, 0.8, valueNoise(x / 0.05 + 8, z / 0.05 - 1, 79)) * smoothstep(2.4, 3.1, x) * smoothstep(-1.6, -2.6, z);
-    tmp.lerp(GUANO, guano * 0.3 * (1 - wetLava));
-    c.lerp(tmp, lava);
+    tmp.lerp(LAVA_WET, wetLava);
+    // Splashed white where the birds stand on the point: streaks down the blocks' sides.
+    const guano = smoothstep(0.5, 0.8, valueNoise(x / 0.05 + 8, z / 0.05 - 1, 79)) * smoothstep(2.4, 3.1, x) * smoothstep(-1.6, -2.6, z);
+    tmp.lerp(GUANO, guano * 0.55 * (1 - wetLava));
+    // A crisp edge where the rock comes out of the sand, not a smudge.
+    c.lerp(tmp, smoothstep(0.3, 0.6, lava));
   }
+  // The rise at the south edge: dusty scrub, not bare rock.
+  const bank = smoothstep(4.75, 5.3, z);
+  if (bank > 0) c.lerp(tmp.copy(SCRUB).lerp(SCRUB_GREEN, smoothstep(-0.2, 0.5, valueNoise(x / 0.6, z / 0.6, 94))), bank);
 }

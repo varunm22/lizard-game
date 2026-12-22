@@ -327,11 +327,16 @@ def bars(u, centres, width):
     return any(abs(u - c) < width for c in centres)
 
 
+SALEMA_STRIPES = (0.84, 0.6, 0.33, 0.05, -0.24, -0.52)
+SALEMA_HALF = 0.045
+
+
 def salema(u, v):
-    """Black-striped salema: silver, darker blue-grey back, black stripes along the flank."""
+    """Black-striped salema (Xenocys jessiae): silver, a darker blue-grey back, six black stripes
+    running the length of the body, the lowest fading on the pale belly."""
     base = mix(srgb('#c8d4dc'), srgb('#6f8494'), max(0.0, v) ** 0.8)
-    if abs(v - 0.71) < 0.05 or abs(v) < 0.05:
-        return srgb('#22282e')
+    if any(abs(v - c) < SALEMA_HALF for c in SALEMA_STRIPES):
+        return srgb('#22282e') if v > -0.5 else srgb('#4a525a')
     return base
 
 
@@ -365,8 +370,8 @@ def angel(u, v):
 
 SPECIES = {
     'fish_salema': dict(
-        v_edges=(0.76, 0.66, 0.05, -0.05),
-        length=0.035, deep=0.7, wide=1.0, colour=salema, dorsal=(0.3, 0.75, 0.12), anal=(0.6, 0.8, 0.08),
+        v_edges=tuple(c + d * SALEMA_HALF for c in SALEMA_STRIPES for d in (-1, 1)),
+        length=0.035, deep=0.62, wide=0.8, colour=salema, dorsal=(0.3, 0.75, 0.12), anal=(0.6, 0.8, 0.08),
         tail=0.2, fork=0.8,
         fin=lambda t, e: mix(srgb('#7c8a96'), srgb('#c8d0d6'), e), tail_colour=lambda t, e: srgb('#9aa6b0'),
         pectoral=lambda e: srgb('#c8d0d6'),

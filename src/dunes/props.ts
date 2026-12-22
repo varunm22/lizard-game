@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d';
 import { loadGltf } from '../render/gltf';
 import { toonGradient } from '../render/toon';
+import { lineWeight } from '../render/cel';
 import { rng } from '../world/noise';
 import { WATER_Y } from '../world/shore';
 import { CACTUS_GROUP, terrainHeight } from '../world/terrain';
@@ -310,6 +311,8 @@ export async function buildDuneProps(dunesUrl: string, scene: THREE.Scene, world
   // (Last, so nothing placed before moves.)
   for (const [x, z, r] of COLONY_ROCKS) rock(COLONY.x + x, COLONY.z + z, r, 0.2, true);
 
+  strandLine(scene);
+
   return { obstacles, bushes };
 }
 
@@ -329,3 +332,72 @@ const COLONY_ROCKS: [number, number, number][] = [
 ];
 
 const Y = new THREE.Vector3(0, 1, 0);
+
+/**
+ * The strand line: where the last high tide left it, a ragged band of wrack along the top of the
+ * beach, dried seaweed lying in dark, crinkled tangles, with bleached twigs and sticks among it.
+ * Drawn only (nothing to stand on), on its own random stream so nothing else moves.
+ */
+function strandLine(scene: THREE.Scene) {
+  const r = rng(SEED + 9);
+  const weed: THREE.Matrix4[] = [];
+  const weedColours: THREE.Color[] = [];
+  const sticks: THREE.Matrix4[] = [];
+  const tones = [0x2a2418, 0x3b3020, 0x4a3b22, 0x1f1d16, 0x5a4a2c].map((c) => new THREE.Color(c));
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < 40000 && weed.length < 900; i++) {
+    const z = -EDGE + r() * 2 * EDGE;
+    const x = duneShoreX(z) - r() * 0.6;
+    const lift = terrainHeight(x, z) - WATER_Y;
+    // The tide's reach: a band a couple of centimetres above the water, thicker in drifts.
+    const band = Math.exp(-(((lift - 0.022) / 0.007) ** 2));
+    const drift = 0.35 + 0.65 * Math.max(0, Math.sin(z * 2.3 + Math.sin(z * 0.7) * 2));
+    if (r() > band * drift || duneSand(x, z) < 0.8 || Math.abs(x) > EDGE) continue;
+    const y = terrainHeight(x, z);
+    if (r() < 0.82) {
+      const s = 0.006 + 0.012 * r() ** 1.5;
+      weed.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.0008, z), new THREE.Quaternion().setFromAxisAngle(up, r() * 6.3), new THREE.Vector3(s * (0.8 + 0.6 * r()), s, s)));
+      weedColours.push(tones[Math.floor(r() * tones.length)]);
+    } else {
+      const len = 0.02 + 0.05 * r();
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r() * 6.3, Math.PI / 2 + (r() - 0.5) * 0.15));
+      sticks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.0015, z), q, new THREE.Vector3(1, len, 1)));
+    }
+  }
+  // A crinkled tangle: a ragged, slightly domed blob of fronds, flat enough to lie on the sand.
+  const outline = new THREE.Shape();
+  const n = 11;
+  for (let k = 0; k <= n; k++) {
+    const a = (k / n) * Math.PI * 2;
+    const rad = 0.55 + 0.45 * Math.abs(Math.sin(a * 2.5 + 0.7)) * (0.6 + 0.4 * Math.cos(a * 3.7));
+    if (k === 0) outline.moveTo(rad, 0);
+    else outline.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  const weedGeo = new THREE.ShapeGeometry(outline, 2).rotateX(-Math.PI / 2);
+  const pos = weedGeo.getAttribute('position');
+  for (let k = 0; k < pos.count; k++) {
+    const d = Math.hypot(pos.getX(k), pos.getZ(k));
+    pos.setY(k, 0.25 * (1 - d) * (0.6 + 0.4 * Math.sin(pos.getX(k) * 9 + pos.getZ(k) * 7)));
+  }
+  weedGeo.computeVertexNormals();
+  const weedMaterial = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient(), side: THREE.DoubleSide });
+  lineWeight(weedMaterial, 0.35);
+  const weedMesh = new THREE.InstancedMesh(weedGeo, weedMaterial, weed.length);
+  weed.forEach((m, k) => {
+    weedMesh.setMatrixAt(k, m);
+    weedMesh.setColorAt(k, weedColours[k]);
+  });
+  weedMesh.computeBoundingSphere();
+  weedMesh.receiveShadow = true;
+  weedMesh.name = 'strand-wrack';
+  scene.add(weedMesh);
+  const stickGeo = new THREE.CylinderGeometry(0.0012, 0.0018, 1, 5).translate(0, 0, 0);
+  const stickMaterial = new THREE.MeshToonMaterial({ color: 0xb9ad98, gradientMap: toonGradient() });
+  lineWeight(stickMaterial, 0.5);
+  const stickMesh = new THREE.InstancedMesh(stickGeo, stickMaterial, sticks.length);
+  sticks.forEach((m, k) => stickMesh.setMatrixAt(k, m));
+  stickMesh.computeBoundingSphere();
+  stickMesh.castShadow = stickMesh.receiveShadow = true;
+  stickMesh.name = 'strand-sticks';
+  scene.add(stickMesh);
+}

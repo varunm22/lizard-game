@@ -104,7 +104,7 @@ const GAIT = {
 type Gait = keyof typeof GAIT | 'still';
 /** Heron-space head poses: drawn in at rest, stretched low to stalk, cocked back to aim. */
 const POSE = {
-  rest: new THREE.Vector3(0, 0.229, 0.112),
+  rest: new THREE.Vector3(0, 0.21, 0.104),
   stalk: new THREE.Vector3(0, 0.19, 0.17),
   aim: new THREE.Vector3(0, 0.215, 0.1),
 };
