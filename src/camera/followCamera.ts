@@ -31,6 +31,8 @@ const CAM = {
   recenterDelay: 1.5,
   /** Never closer than this to the ground directly under the camera. */
   groundClearance: 0.012,
+  /** The arm's sweep starts at least this far above the ground's surface (past the probe's radius). */
+  sweepLift: 0.003,
 };
 /** Looking down from overhead (while the lizard is stuck down in the lava crack): the pitch it swings to (radians, near straight down) and how fast (per second). */
 const OVERHEAD = { pitch: 1.4, rate: 5 };
@@ -63,6 +65,7 @@ export class FollowCamera {
   readonly target = new THREE.Vector3();
   private probe = new RAPIER.Ball(CAM.probeRadius);
   private dir = new THREE.Vector3();
+  private sweepFrom = new THREE.Vector3();
   private initialised = false;
   private sinceLook = Infinity;
   private sinceSteer = Infinity;
@@ -137,16 +140,21 @@ export class FollowCamera {
     const cp = Math.cos(pitch);
     this.dir.set(cp * Math.sin(this.yaw), -Math.sin(pitch), cp * Math.cos(this.yaw));
 
-    // Sweep a small sphere from the target back along the arm; stop short of the first hit.
+    // Sweep a small sphere from the target back along the arm; stop short of the first hit. Climbing a
+    // steep face, the look-at point runs a hair from the rock, or under it for a moment as it catches
+    // up, so the sweep starts lifted clear of the ground and doesn't count rock it starts in and is
+    // moving out of (it used to, and snapped the camera in to the lizard's back for half a second).
     let allowed = this.distance;
+    const from = this.sweepFrom.copy(this.target);
+    from.y = Math.max(from.y, terrainHeight(from.x, from.z) + CAM.probeRadius + CAM.sweepLift);
     const hit = this.world.castShape(
-      this.target,
+      from,
       { x: 0, y: 0, z: 0, w: 1 },
       { x: -this.dir.x, y: -this.dir.y, z: -this.dir.z },
       this.probe,
       0,
       this.distance,
-      true,
+      false,
       undefined,
       // The other iguanas don't pull it in either: one passing behind the lizard would snap the
       // camera right up to the lizard's back and out again.
