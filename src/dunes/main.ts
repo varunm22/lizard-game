@@ -25,6 +25,7 @@ import lizardUrl from '../assets/lizard.glb?url';
 import snakeUrl from '../assets/snake.glb?url';
 import crabUrl from '../assets/crab.glb?url';
 import dunesUrl from '../assets/dunes.glb?url';
+import floorUrl from '../assets/dune-floor.glb?url';
 import { loadSnakeKit } from './snakeBody';
 import { buildDuneProps } from './props';
 import { dunePlants } from './plants';
@@ -40,6 +41,7 @@ import { DuneRun } from './run';
 import { clock, createDunesHud, endKeys, runKeys } from './hud';
 import { Arrival } from './arrival';
 import { buildGrove } from './grove';
+import { DuneFloor } from './duneFloor';
 import { note } from '../notes';
 
 /** The nesting dunes level (`?level=dunes`): hatch, and run for the shore past the racer snakes. */
@@ -51,13 +53,16 @@ export async function dunes() {
   const cel = new CelRenderer(renderer, sky, sun);
   cel.waterY = WATER_Y;
   buildTerrain(scene, world);
-  const { obstacles, bushes } = await buildDuneProps(dunesUrl, scene, world);
+  const { obstacles, bushes } = await buildDuneProps(dunesUrl, floorUrl, scene, world);
   // Plants grow anywhere a rock, log, tree or a bush's woody base isn't.
   const open = (x: number, z: number) => !obstacles.some((o) => covers(o, x, z, 0.015));
   const plants = await Plants.load(plantsUrl, scene, world, open, NEST, dunePlants);
   // The island's forest edge past the colony, where the hatchling heads at the end; nothing grows in its trunks.
   const before = obstacles.length;
   await buildGrove(scene, world, obstacles);
+  // The ground cover: grass, litter, pebbles and bones drawn, the cactus mats solid.
+  const floor = await DuneFloor.load(floorUrl, scene, world, { placed: obstacles, bushes: bushes.list });
+  obstacles.push(...floor.obstacles);
   for (const t of obstacles.slice(before)) {
     for (const p of [...plants.near(t.position.x, t.position.z, t.radius + 0.02)]) plants.eat(p);
   }
@@ -203,6 +208,7 @@ export async function dunes() {
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
     markers.update(frameDt, camera.position);
+    floor.update(camera.position);
     if (introShown && run.state !== 'ready') {
       introShown = false;
       hud.intro(false);

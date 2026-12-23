@@ -185,7 +185,7 @@ function toSegment(x: number, z: number, a: [number, number], b: [number, number
 }
 
 /** How much (x, z) lies within a lava flow or knoll, 0 to 1, with ragged edges; buried or not. */
-function lavaShape(x: number, z: number): number {
+export function lavaShape(x: number, z: number): number {
   const ragged = valueNoise(x / 0.25 + 3, z / 0.25 - 6, 51) * 0.09 + valueNoise(x / 0.08, z / 0.08, 52) * 0.025;
   let inside = -Infinity;
   for (const f of FLOWS) {
@@ -353,7 +353,17 @@ export function duneColour(x: number, z: number, y: number, c: THREE.Color) {
 /** How much the ground at (x, z) shows wind ripples (open dry sand), 0 to 1, for the sand shader. */
 export function duneRipples(x: number, z: number, y: number): number {
   burrowRelief(x, z, relief);
-  return duneSand(x, z) * (1 - relief.hole) * smoothstep(WATER_Y + 0.006, WATER_Y + 0.02, y);
+  // Not the same everywhere, as in photos of real dunes: sharp on the open windward slopes and
+  // flats, none down a slip face (the sand avalanches smooth) and faint in the sheltered hollows,
+  // gone where it's trampled round the burrows and in patches of hard-packed or coarse sand.
+  duneRidges(x, z, shape);
+  const belt = Math.min(1, duneBelt(x));
+  const slip = belt * smoothstep(0.1, 0.6, shape.lee);
+  const hollow = belt * smoothstep(0.12, 0, shape.hump) * 0.5;
+  const packed = smoothstep(0.1, 0.55, valueNoise(x / 0.7 + 31, z / 0.7 - 17, 58)) * 0.85;
+  const trodden = smoothstep(0.05, 0.6, relief.spoil) * 0.8;
+  const strength = (1 - slip) * (1 - hollow) * (1 - packed) * (1 - trodden);
+  return duneSand(x, z) * (1 - relief.hole) * smoothstep(WATER_Y + 0.006, WATER_Y + 0.02, y) * strength;
 }
 
 /** Whether (x, z) is down a burrow's mouth, deep enough to be out of sight (0 to 1). */
