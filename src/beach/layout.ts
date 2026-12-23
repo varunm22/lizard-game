@@ -155,6 +155,43 @@ export function beachLava(x: number, z: number): number {
   return lava;
 }
 
+/**
+ * Old wallows up the beach: where sea lions have lain and shuffled, the sand is dished into shallow
+ * body-long hollows with a low rim of the sand pushed out (`WALLOWS`: centre, half-length, yaw).
+ * None under the cows and pups lying now: they lie as they always have.
+ */
+export const WALLOWS = (() => {
+  const out: { x: number; z: number; len: number; yaw: number }[] = [];
+  let seed = 4021;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 400 && out.length < 16; i++) {
+    const x = BULL_BEAT.x0 + 0.1 + rand() * (BULL_BEAT.x1 - BULL_BEAT.x0 + 0.3);
+    const z = shoreZ(x) + 0.7 + rand() * (fieldZ(x) - shoreZ(x) - 1.0);
+    const len = 0.1 + 0.08 * rand();
+    if ([...COWS, ...PUPS].some((c) => Math.hypot(c.x - x, c.z - z) < 0.42 + len)) continue;
+    if (out.some((w) => Math.hypot(w.x - x, w.z - z) < w.len + len + 0.05)) continue;
+    out.push({ x, z, len, yaw: rand() * Math.PI });
+  }
+  return out;
+})();
+
+/** How much the wallows dish the sand at (x, z) (m, negative down; the rims up). */
+function wallows(x: number, z: number): number {
+  let h = 0;
+  for (const w of WALLOWS) {
+    const dx = x - w.x;
+    const dz = z - w.z;
+    if (Math.abs(dx) > w.len * 1.5 || Math.abs(dz) > w.len * 1.5) continue;
+    const c = Math.cos(w.yaw);
+    const sn = Math.sin(w.yaw);
+    const a = (dx * c + dz * sn) / w.len;
+    const b = (-dx * sn + dz * c) / (w.len * 0.55);
+    const d = Math.hypot(a, b);
+    h += -0.008 * smoothstep(1, 0.2, d) + 0.0025 * smoothstep(0.85, 1.05, d) * smoothstep(1.45, 1.1, d);
+  }
+  return h;
+}
+
 /** Sand under and above the water: the beach, and the sea floor off it. */
 function sandHeight(x: number, z: number): number {
   const s = z - shoreZ(x);
@@ -162,7 +199,8 @@ function sandHeight(x: number, z: number): number {
   if (s > 0) {
     // The beach rises from the waterline in a gentle berm, then levels off toward the field.
     const rise = 0.075 * Math.pow(Math.min(s, 2.6) / 2.6, 0.75) + 0.012 * smoothstep(0.4, 1.2, s) * valueNoise(x / 0.9, z / 0.9, 73);
-    return W + 0.004 + rise + ripples;
+    // Hauled-out sea lions' furrows are pressed a little into the sand.
+    return W + 0.004 + rise + ripples + wallows(x, z) * smoothstep(0.4, 0.7, s) - 0.002 * furrows(x, z);
   }
   const out = -s;
   // Under water the swell combs the sand into ripples running along the shore.
@@ -278,6 +316,17 @@ const SCRUB = new THREE.Color(0x8a8068);
 const SCRUB_GREEN = new THREE.Color(0x7c8159);
 const tmp = new THREE.Color();
 
+/** How deep a hauled-out sea lion's body furrow is at (x, z), 0 to 1. */
+function furrows(x: number, z: number): number {
+  let t = 0;
+  for (const c of COWS) {
+    if (z > c.z - 0.25 || z < shoreZ(c.x) + 0.05) continue;
+    const mid = c.x + 0.12 * Math.sin(z * 2.3 + c.x * 5) * smoothstep(c.z, c.z - 0.4, z);
+    t = Math.max(t, smoothstep(0.06, 0.02, Math.abs(x - mid)));
+  }
+  return t;
+}
+
 /** Darkened sand where a sea lion has hauled out: its body's furrow, flipper prints either side, up from the sea to where it lies. */
 function tracks(x: number, z: number): number {
   let t = 0;
@@ -311,6 +360,11 @@ export function beachColour(x: number, z: number, y: number, c: THREE.Color) {
   }
   const tr = tracks(x, z);
   if (tr > 0) c.lerp(TRACK, tr * 0.8);
+  // The wallows' churned sand: a little darker in the hollow.
+  if (s > 0.5) {
+    const wl = wallows(x, z);
+    if (wl < 0) c.lerp(TRACK, smoothstep(0, -0.006, wl) * 0.5);
+  }
   const wet = smoothstep(W + 0.012, W + 0.002, y);
   c.lerp(WET_SAND, wet);
   if (y < W) {

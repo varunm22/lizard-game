@@ -28,6 +28,26 @@ water (height and colour). The rise behind the field is dusty scrub. Props add r
 (their own random stream, `SEED + 11`, so nothing else moves) and drawn-only cobble drifts on the sand
 along the lava's edge.
 
+The ground cover (`shoreFloor.ts`, models in `assets-src/shore.py` -> `shore.glb`, its own random
+numbers, laid down after the props, plants and algae so nothing else moves) follows photos of Española:
+- Banks of sea-worn basalt boulders where the sand meets the lava on the west shore and the point,
+  every size, the big ones first and smaller ones heaped against and up on them, down into the
+  shallows. From 2 cm across they're solid (from 5 cm each its own mesh that fades out of the
+  camera's way; smaller ones drawn with their tile behind an invisible stand-in). Nothing solid goes
+  on the bull's beach, the lek (around the display rocks, sulk and female spots), the birds' point,
+  the tide pools, the algae or the start reef: the rival bouts are sensitive to anything in the way
+  (a solid stone on the field broke the young male's rock test).
+- Rubble thick over the lava (`rubble.ts`): three square patches of ~2000 broken stones each, made
+  once and stamped as instances; the vertex shader sets each stone on the ground from a height
+  texture and drops the ones a cover texture says aren't there (patchy, none inside anything solid,
+  thinning to nothing at the water and up the scrub). All drawn only, about a centimetre high. Near
+  the camera every stone, further off only the big ones (a shorter draw range).
+- Dried drift weed along the top of the swash, dark pebbles over the sand, dry grey twigs round the
+  shrubs; the props' saltbushes drawn as `shore.glb`'s Cryptocarpus (`dress`, same ground, shade and
+  base), and more of them and bare grey shrubs at the back and up the west lava and the point.
+- Old sea lion wallows dished into the upper beach (`WALLOWS` in layout.ts, none under the cows and
+  pups) and the haul-out furrows pressed in a couple of millimetres.
+
 ## Creatures
 
 - **Sea lions** (`sealions.ts`, `sealionBody.ts`, model `assets-src/sea_lions.py`): three rigs in
