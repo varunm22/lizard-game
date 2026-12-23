@@ -30,8 +30,10 @@ vertex), each object on z = 0 at the origin:
 - skeleton_0: a dead marine iguana's bones, ~0.55 m along X: skull, spine and ribs, a few limb bones.
 - bones_0: a few scattered bones.
 - moult_0: a Sally Lightfoot crab's shed red shell, ~5 cm; claw_0: a red claw.
-- cactus_mat_0/1: lava cactus (Brachycereus nesioticus) in a sprawling mat: 50-110 columns over a
-  lobed patch up to ~0.4 m across. Extras `radius`, `height` for the game's collider.
+- cactus_mat_0/1: lava cactus (Brachycereus nesioticus) in a sprawling mat: 130-220 felted grey
+  columns with orange tips over a lobed patch up to ~0.35 m across. Extras `radius`, `height`.
+- dune_cactus_0/1: the small clumps (~50 columns, a hand across), the same look as the island's
+  (props.py lava_cactus, PR #70), replacing dunes.glb's for the dunes; extras as dunes.glb's.
 
 Everything draws from its own generator (SEED), so nothing in dunes.glb or props.glb changes.
 """
@@ -76,6 +78,12 @@ C = {
     'mangrove_yellow': srgb('#d2b444'),
     'mangrove_brown': srgb('#7d5634'),
     'mangrove_dark': srgb('#4f3a26'),
+    # Lava cactus, the same colours as the island's (props.py).
+    'cactus_base': srgb('#3e3833'),
+    'cactus_tip': srgb('#e0c768'),
+    'cactus_felt': srgb('#a19d90'),
+    'cactus_felt_brown': srgb('#8c8068'),
+    'cactus_orange': srgb('#e08a3c'),
     'coral': srgb('#efe9dc'),
     'coral_shade': srgb('#cfc6b2'),
     'bone': srgb('#e9e0c8'),
@@ -84,8 +92,6 @@ C = {
     'crab_light': srgb('#ef8a4a'),
     'crab_dark': srgb('#7e2417'),
 }
-# Lava cactus as in the Punta Espinoza photos: grey-brown old columns, olive bodies, orange-gold spiny tips.
-CACTUS = {'base': srgb('#33302c'), 'old': srgb('#6f6b60'), 'body': srgb('#8a8458'), 'tip': srgb('#e3a94e'), 'rib': srgb('#4f4a35')}
 BASALT = {'base': srgb('#2f2c2b'), 'rust': srgb('#4a3a33'), 'light': srgb('#55504c'), 'dust': srgb('#cdbf9c')}
 
 
@@ -417,59 +423,58 @@ def claw(rng):
     return mb
 
 
-def cactus_mat(rng, spread, count):
-    """Lava cactus in a sprawling mat, the way it covers patches of the flows at Punta Espinoza: many
-    short ribbed columns of every height packed over a lobed patch, tallest in the middle, the outer
-    ones leaning out and curving up, golden and spiny at the growing tips, grey-black and old at the
-    base."""
+def cactus_mound(rng, spread, count, tall):
+    """Lava cactus (Brachycereus nesioticus) as the island's (props.py, PR #70) and the photos show
+    it: a low mound of short columns packed side by side, nearly upright in the middle, the outer
+    ones leaning out; each round-tipped and furred all over with fine spines, so it reads as felt,
+    not ribs: grey to grey-brown, a cap of golden to orange new spines at each growing tip, some
+    young columns golden all the way down, the old base dark. A small clump is a hand across; a mat
+    on the flows spreads over a lobed patch, tallest in the middle."""
     mb = MeshBuilder()
-    ribs = 5
-    lobes = [(rng.uniform(0.15, 0.3), rng.randint(2, 4), rng.uniform(0, 2 * math.pi)) for _ in range(2)]
-    reach = lambda phi: 1 + sum(a * math.sin(k * phi + ph) for a, k, ph in lobes) - 0.1
-    stretch = rng.uniform(1.0, 1.7)
+    sides = 6
+    lobes = [(rng.uniform(0.1, 0.25), rng.randint(2, 4), rng.uniform(0, 2 * math.pi)) for _ in range(2)]
+    reach = lambda phi: 1 + sum(a * math.sin(k * phi + ph) for a, k, ph in lobes) - 0.08
+    stretch = rng.uniform(1.0, 1.5) if spread > 0.05 else 1.0
+    seed = Vector((rng.random() * 40, rng.random() * 40, 0))
     cols = []
-    for i in range(count):
+    for _ in range(count):
         a = rng.uniform(0, 2 * math.pi)
-        t = math.sqrt(rng.random())
-        d = spread * reach(a) * t
-        x, y = math.cos(a) * d * stretch, math.sin(a) * d
-        hh = (0.02 + 0.055 * rng.random() ** 1.2) * (1.3 - 0.7 * t ** 2)
-        cols.append((x, y, a, t, hh, rng.uniform(0.0065, 0.0105)))
-    tallest = max(c[4] for c in cols)
-    for x, y, a, t, hh, r in cols:
+        edge = math.sqrt(rng.random())
+        d = spread * reach(a) * edge
+        hh = tall * (0.3 + 0.7 * (1 - edge) ** 1.3) * rng.uniform(0.55, 1.0) * (1.35 if rng.random() < 0.08 else 1.0)
+        cols.append((math.cos(a) * d * stretch, math.sin(a) * d, a, edge, hh, rng.uniform(0.0062, 0.0088)))
+    for x, y, a, edge, hh, r in cols:
         out = Vector((math.cos(a), math.sin(a), 0))
-        lean = t * rng.uniform(0.3, 0.9)
-        # Rooted a little below the mat's footing, so they rise out of uneven lava, not perch on it.
-        pts = path((x, y, -0.015), out * lean + Vector((0, 0, 1)), hh + 0.01, 3, bend=-out * lean * 0.9, wobble=0.06, rng=rng)
-        young = 1.0 if rng.random() < 0.65 else (0.45 if rng.random() < 0.7 else 0.0)
+        lean = edge ** 1.5 * rng.uniform(0.25, 0.7)
+        # Rooted below the footing, so the columns rise out of uneven lava rather than perch on it.
+        pts = path((x, y, -0.012), out * lean + Vector((0, 0, 1)), hh + 0.008, 3, bend=-out * lean * 0.6, wobble=0.05, rng=rng)
+        young = rng.random() < 0.18
+        grey = mix(C['cactus_felt'], C['cactus_felt_brown'], rng.random())
+        tip = mix(C['cactus_tip'], C['cactus_orange'], rng.random())
         rings = []
-        for i, (p, (tt, u, v)) in enumerate(zip(pts, frames(pts))):
+        for i, (p, (t, u, v)) in enumerate(zip(pts, frames(pts))):
             s = i / (len(pts) - 1)
-            rings.append((p, tt, u, v, r * (1 - 0.15 * s) * (1.0 if i < len(pts) - 1 else 0.75), s))
-        p, tt, u, v, rr, _ = rings[-1]
-        for j in (1,):
-            q = j / 2
-            rings.append((p + tt * rr * 0.6 * math.sin(q * math.pi / 2), tt, u, v, rr * math.cos(q * math.pi / 2), 1.0))
+            rings.append((p, t, u, v, r * (1 - 0.08 * s), s * 0.9))
+        p, t, u, v, rr, _ = rings[-1]
+        rings.append((p + t * rr * 0.5, t, u, v, rr * 0.7, 0.97))
         grid = []
-        for p, tt, u, v, rr, s in rings:
+        for p, t, u, v, rr, s in rings:
             row = []
-            for k in range(ribs * 2):
-                ang = math.pi * k / ribs
-                groove = k % 2
-                co = p + (u * math.cos(ang) + v * math.sin(ang)) * rr * (0.8 if groove else 1.0)
-                c = mix(CACTUS['base'], CACTUS['old'], min(1.0, s * 2.0))
-                c = mix(c, CACTUS['body'], (s - 0.55) * 2.5 * young)
-                c = mix(c, CACTUS['tip'], (s - 0.85) * 6 * young)
-                row.append(mb.vert(co, mix(c, CACTUS['rib'], 0.35) if groove else c))
+            for k in range(sides):
+                ang = 2 * math.pi * (k + 0.5 * (len(grid) % 2)) / sides
+                co = p + (u * math.cos(ang) + v * math.sin(ang)) * rr * (1 + 0.08 * noise.noise(Vector(p) * 300 + seed + Vector((k, 0, 0))))
+                c = mix(C['cactus_base'], grey, min(1.0, s * 3.0))
+                if young:
+                    c = mix(c, C['cactus_tip'], (s - 0.2) * 0.9)
+                row.append(mb.vert(co, mix(c, tip, (s - 0.88) * 9)))
             grid.append(row)
-        n = ribs * 2
         for ra, rb in zip(grid, grid[1:]):
-            for k in range(n):
-                mb.face(ra[k], ra[(k + 1) % n], rb[(k + 1) % n], rb[k])
-        top = mb.vert(rings[-1][0] + rings[-1][1] * rings[-1][4] * 0.5, CACTUS['tip'] if young > 0.5 else CACTUS['old'])
-        for k in range(n):
-            mb.face(grid[-1][k], grid[-1][(k + 1) % n], top)
-    return mb, spread * max(1.0, stretch) * 1.05, tallest
+            for k in range(sides):
+                mb.face(ra[k], ra[(k + 1) % sides], rb[(k + 1) % sides], rb[k])
+        top = mb.vert(rings[-1][0] + rings[-1][1] * rings[-1][4] * 0.6, tip)
+        for k in range(sides):
+            mb.face(grid[-1][k], grid[-1][(k + 1) % sides], top)
+    return mb, spread * max(1.0, stretch) * 1.05, max(c[4] for c in cols)
 
 
 def main():
@@ -501,9 +506,13 @@ def main():
     objects.append(make_object('bones_0', bones(rng), mtl))
     objects.append(make_object('moult_0', moult(rng), mtl))
     objects.append(make_object('claw_0', claw(rng), mtl))
-    for i, (spread, count) in enumerate(((0.09, 150), (0.13, 260))):
-        mb, radius, height = cactus_mat(rng, spread, count)
+    for i, (spread, count) in enumerate(((0.09, 130), (0.13, 220))):
+        mb, radius, height = cactus_mound(rng, spread, count, 0.08)
         objects.append(make_object(f'cactus_mat_{i}', mb, mtl, extras={'radius': radius, 'height': height}))
+    # The small clumps, in place of dunes.glb's: the same collider extents, so nothing moves.
+    for i in range(2):
+        mb, _, height = cactus_mound(rng, 0.037, rng.randint(46, 54), 0.07)
+        objects.append(make_object(f'dune_cactus_{i}', mb, mtl, extras={'trunk_radius': 0.045, 'trunk_height': height}))
     for i, obj in enumerate(objects):
         obj.location.x = i * 1.0
 

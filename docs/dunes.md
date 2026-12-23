@@ -34,6 +34,8 @@ plants, lizard model) are reused unchanged.
   sand; black lava pebbles round the flows and in the burrows' spoil; coral rubble on the strand;
   mangrove leaves under the mangroves; iguana skeletons, bones and red crab moults on the lava; and
   solid lava cactus mats (each with its own material: the camera cuts its see-through hole into it).
+  The mats and the small clumps (`dune_cactus_*`, overriding dunes.glb's, same extras) share
+  `cactus_mound`, the island's look (props.py `lava_cactus`): felted grey columns, orange tips.
   Drawn pieces are merged per 1 m tile and drawn within 3.4 m (grass and fine litter 2.2 m). Its own
   random stream (SEED 113), laid down after the grove, so nothing placed before moves. The dunes'
   saltbushes come from this file too (sprawling, lumpy-skylined thickets slumping to the sand on one
