@@ -74,8 +74,8 @@ C = {
     'moss': srgb('#3f5a25'),
     'moss_light': srgb('#71863a'),
     'moss_dark': srgb('#26361c'),
-    'penny': srgb('#4a7a2e'),
-    'penny_light': srgb('#6e9a42'),
+    'penny': srgb('#3d6427'),
+    'penny_light': srgb('#587f37'),
     'straw': srgb('#b9a271'),
     'straw_dark': srgb('#7d6c4a'),
     'grass': srgb('#6b8a3e'),
@@ -331,7 +331,7 @@ def pennywort(rng, leaves, height):
         foot = Vector((math.cos(a) * r, math.sin(a) * r, 0))
         top = foot + Vector((rng.uniform(-0.003, 0.003), rng.uniform(-0.003, 0.003), height * rng.uniform(0.4, 1.0)))
         tube(mb, [foot, top], lambda s: 0.0005, lambda co, s: C['rachis'], sides=3, cap=False)
-        size = rng.uniform(0.006, 0.011)
+        size = rng.uniform(0.004, 0.0075)
         c = mix(C['penny'], C['penny_light'], rng.random())
         tilt = Vector((rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), 0))
         centre = mb.vert(top + Vector((0, 0, 0.0008)), mix(c, C['penny_light'], 0.3))

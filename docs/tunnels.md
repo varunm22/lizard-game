@@ -52,9 +52,12 @@ grid and the baked light:
 - lavacicles hanging in clusters from the roofs (placed by a ray up to the rock);
 - climbable stones (1.4 to 3 cm, solid hulls) only by the walls and off the routes (`KEEP_CLEAR`,
   holes, rubble piles, the pool, roosts, start, finish);
+- relief in the lower floor itself (`floorRelief` in layout.ts): pahoehoe lobes and hollows a few mm
+  each way, hummocky soil up to ~1.4 cm in the jameo, flat at the rubble piles' feet. The upper floor
+  stays as generated: deeper sags there left a spot in the south room the lizard couldn't walk out of;
 - the twilight zone under skylights, holes and the jameo: moss cushions in little groups, pinnate
   ferns by the walls (anywhere in the jameo), maidenhair at the wet foot of the walls, pennywort, and
-  grass tufts where the sun falls; all only where the glow is over about 0.25;
+  grass tufts where the sun falls (thickest on the jameo's soil, with its rubble); all only where the glow is over about 0.25;
 - at the sea mouth and on the cove's beach, a beach of sea-worn black cobbles, green with algae at
   the water, the bigger ones solid.
 

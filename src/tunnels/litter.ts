@@ -12,6 +12,7 @@ import {
   FLOOR_GRID,
   FLOORS,
   HOLES,
+  JAMEO,
   KEEP_CLEAR,
   lightAt,
   outside,
@@ -246,21 +247,23 @@ export class TunnelsLitter {
           const jobs: [string, number][] = [];
           const wall = w0 / 1000;
           const talus = smoothstep(0.09, 0.01, wall);
+          // The jameo's floor: the rubble and soil of the collapse, overgrown where the light falls.
+          const jameo = fl === 0 && sky ? smoothstep(1, 0.6, Math.hypot(cx - JAMEO.x, cz - JAMEO.z) / (JAMEO.r + 0.3)) : 0;
           if (shore) {
             // The sea mouth and the cove: sea-worn cobbles of every size, gravel between.
             jobs.push(['cobble', 700 * (0.3 + 0.7 * patch)], ['grit', 900 * (0.3 + 0.7 * patch)], ['bigcobble', 40 * patch]);
           } else {
             jobs.push(
-              ['grit', 90 + 3200 * (0.25 + 0.75 * talus) * heap],
-              ['chip', 12 + 260 * (0.2 + 0.8 * talus) * heap],
+              ['grit', 90 + 3200 * (0.25 + 0.75 * Math.max(talus, jameo)) * heap + 400 * jameo],
+              ['chip', 12 + 260 * (0.2 + 0.8 * Math.max(talus, jameo)) * heap + 60 * jameo],
               ['plate', 22 * (0.3 + 0.7 * talus) * sweep * (0.4 + 0.6 * heap)],
-              ['stone', 34 * smoothstep(0.06, 0.015, wall) * patch],
+              ['stone', 34 * smoothstep(0.06, 0.015, wall) * patch + 30 * jameo * heap],
               ['silt', 70 * smoothstep(0.04, 0.11, wall) * smoothstep(0.15, 0.6, sweep) * (1 - 0.7 * heap) * (sky ? 0 : 1 - smoothstep(0.3, 0.6, glow))],
               ['drip', sky ? 0 : 45 * smoothstep(0.1, 0.6, patch) * (1 - smoothstep(0.3, 0.7, glow))],
-              ['moss', 70 * smoothstep(0.22, 0.7, glow) * (0.3 + 0.7 * talus) * (0.3 + 0.7 * patch) * (1 - 0.5 * smoothstep(0.5, 0.9, sunny))],
-              ['fern', 40 * smoothstep(0.3, 0.75, glow) * (sky ? 0.5 + 0.5 * patch : smoothstep(0.14, 0.03, wall)) * (1 - 0.6 * smoothstep(0.4, 0.8, sunny))],
+              ['moss', (70 + 120 * jameo) * smoothstep(0.22, 0.7, glow) * (0.3 + 0.7 * talus) * (0.3 + 0.7 * patch) * (1 - 0.5 * smoothstep(0.5, 0.9, sunny))],
+              ['fern', (40 + 20 * jameo) * smoothstep(0.3, 0.75, glow) * (sky ? 0.5 + 0.5 * patch : smoothstep(0.14, 0.03, wall)) * (1 - 0.6 * smoothstep(0.4, 0.8, sunny))],
               ['maidenhair', 60 * smoothstep(0.28, 0.7, glow) * smoothstep(0.04, 0.012, wall)],
-              ['pennywort', 40 * smoothstep(0.35, 0.85, glow) * patch],
+              ['pennywort', (40 + 90 * jameo) * smoothstep(0.35, 0.85, glow) * patch],
               ['tuft', sky ? 70 * smoothstep(0.4, 0.8, sunny) * patch : 0],
             );
           }
@@ -285,7 +288,7 @@ export class TunnelsLitter {
                 put(pick(plates), fl, x, y, z, range(0.014, 0.03), { sink: 0.35, tilt: 0.12 });
               } else if (job === 'stone') {
                 const r = range(0.014, 0.03);
-                if (wet || wallHere < r * 0.7 || lanes(fl, x, z, r)) continue;
+                if (wet || wallHere < r * 0.7 || lanes(fl, x, z, r + 0.04)) continue;
                 solid(pick(chips), fl, x, y, z, r, range(0.3, 0.45));
               } else if (job === 'silt') {
                 if (wet) continue;

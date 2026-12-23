@@ -212,9 +212,26 @@ export function tunnelsHeight(x: number, z: number): number {
   if (Math.abs(x) > 5 || Math.abs(z) > 5) return outerHeight(x, z);
   const rough = -0.003 - valueNoise(x / 0.3 + 4, z / 0.3 - 2, 91) * 0.004 + (ridgedNoise(x / 0.14, z / 0.08, 92) - 0.5) * 0.003;
   const k = inPool(x, z);
-  let floor = FLOORS[0] + rough;
+  let floor = FLOORS[0] + rough + floorRelief(x, z);
   if (k > 0) floor += (WATER_Y - POOLS[0].depth - floor) * k;
   return z > 2.9 && x > 2.4 ? coveHeight(x, z, floor) : floor;
+}
+
+/**
+ * The lower floor's shape beyond its fine roughness (m): the swollen lobes and toes of the pahoehoe
+ * that set as the tube drained, with hollows between them where silt collects, a few millimetres each
+ * way, and in the jameo the hummocky soil and rubble of the collapse, up to a couple of centimetres.
+ * Gentle everywhere (the lizard's body stays level, so nothing over ~8 degrees), and flat at the foot of
+ * the rubble piles, whose first riser has to stay a step.
+ */
+function floorRelief(x: number, z: number): number {
+  const lobes = 0.0065 * smoothstep(-0.25, 0.65, valueNoise(x / 0.2 + 11, z / 0.2 - 4, 81)) - 0.004 * smoothstep(0.1, 0.7, valueNoise(x / 0.33 - 6, z / 0.33 + 2, 82));
+  const toes = 0.0025 * smoothstep(0.2, 0.8, valueNoise(x / 0.07, z / 0.07, 83));
+  const j = Math.hypot(x - JAMEO.x, z - JAMEO.z) / (JAMEO.r + 0.25);
+  const hummocks = 0.014 * smoothstep(1, 0.55, j) * smoothstep(-0.3, 0.7, valueNoise(x / 0.22 - 2, z / 0.22 + 7, 84));
+  let calm = 1;
+  for (const r of RAMPS) calm = Math.min(calm, smoothstep(0.12, 0.3, segmentDistance(x, z, r.foot, r.top)));
+  return (lobes + toes + hummocks) * calm;
 }
 
 /**
@@ -264,7 +281,7 @@ const FLOOR_LAVA = new THREE.Color(0x5b534b);
 const OXIDE = new THREE.Color(0x7a4c38);
 const GLAZE = new THREE.Color(0x2f2b2a);
 const MOSS = new THREE.Color(0x6f8f3e);
-const GRIT = new THREE.Color(0x8a7b66);
+const GRIT = new THREE.Color(0x5f4b3a);
 export const SUNLIT = new THREE.Color(0xfff0cc);
 const tmp = new THREE.Color();
 const lit = { sun: 0, glow: 0 };
