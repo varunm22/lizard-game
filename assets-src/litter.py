@@ -44,6 +44,19 @@ a creeping stem), Scalesia seedlings and young ferns, the forest's leaves lying 
 - rosette_0/1: a flat weed rosette (plantain-like), 5-8 elliptical leaves ~2-4 cm, ribbed.
 - seedling_0/1: a Scalesia seedling, a thin stem 4-7 cm with a few toothed lance leaves at the top.
 
+The coast (own generator, SEED + 4). Photos of Galapagos shore lava (iNaturalist, lava cactus and
+marine iguana observations, 2026-12) show grey-black pahoehoe in lobes, its skin wrinkled into ropes
+and cracked into plates that lift at the edges, fields of loose spiny clinker and scoria from cobbles
+down to grit, pale sand blown into the hollows; on the beach, bleached coral rubble, shells and a
+wrack line of dried seaweed along the last high tide.
+
+- clinker_0..3: aa clinker, spiny irregular lumps ~1 m across (scaled to 0.5-4 cm), dark and rusty.
+- crust_0..2: a broken plate of pahoehoe skin, ~10 cm, a few mm thick, wrinkled on top, one edge
+  lifted; lies on z = 0.
+- ropes_0/1: a set of pahoehoe ropes: low arcing ridges side by side, ~8-12 cm across.
+- coral_0/1: bleached branching coral rubble, ~3 cm; shell_0/1: a ribbed bivalve valve, ~1.5 cm.
+- wrack_0/1: a tangle of dried seaweed strands lying flat, ~10 cm.
+
 Everything draws from its own generator (SEED), so nothing in props.glb changes.
 """
 
@@ -534,6 +547,165 @@ def seedling(rng, height, leaves):
     return mb
 
 
+COAST = {
+    'lava': srgb('#3a3634'), 'lava_light': srgb('#5d5751'), 'lava_rust': srgb('#5a4234'), 'lava_dark': srgb('#221f1f'),
+    'salt': srgb('#bdb8ad'),
+    'coral': srgb('#e9e4d4'), 'coral_shade': srgb('#c9c0a8'), 'coral_pink': srgb('#d9b5a8'),
+    'shell': srgb('#e6d6be'), 'shell_rib': srgb('#b9967a'),
+    'wrack': srgb('#4a4224'), 'wrack_olive': srgb('#6f6a33'), 'wrack_dry': srgb('#8c7d55'),
+}
+CLINKER = {'base': srgb('#4a4440'), 'rust': srgb('#6e4c39'), 'light': srgb('#7a716a'), 'dust': srgb('#5d5751')}
+
+
+def clinker(rng):
+    """Aa clinker: a lumpy hull like the stones, then every vertex pushed out or in by sharp noise
+    so the faces break up into spines and pits; separate face colours, dark with rusty patches."""
+    mb = rock(rng, rng.uniform(0.55, 0.85), CLINKER)
+    seed = Vector((rng.random() * 30, rng.random() * 30, 0))
+    out = MeshBuilder()
+    for f in mb.faces:
+        cos = [Vector(mb.verts[i]) for i in f]
+        spiky = []
+        for co in cos:
+            n = noise.noise(co * 5.0 + seed)
+            spiky.append(co * (1.0 + 0.28 * n))
+        col = mb.cols[f[0]]
+        out.face(*[out.vert(co, col) for co in spiky])
+    return out
+
+
+def crust(rng, size):
+    """A broken plate of pahoehoe skin: an irregular polygon a few mm thick, its top wrinkled in
+    ropes across it (heights and colours by a ridged sine), one edge lifted where it buckled."""
+    mb = MeshBuilder()
+    n = rng.randint(9, 13)
+    seed = Vector((rng.random() * 30, rng.random() * 30, 0))
+    rim = []
+    for k in range(n):
+        a = k / n * 2 * math.pi + rng.uniform(-0.25, 0.25)
+        r = size * 0.5 * rng.uniform(0.45, 1.0)
+        rim.append(Vector((math.cos(a) * r, math.sin(a) * r, 0.0)))
+    lift_dir = Vector((math.cos(rng.uniform(0, 6.3)), math.sin(rng.uniform(0, 6.3)), 0)).normalized()
+    thick = size * rng.uniform(0.012, 0.02)
+    curl = rng.uniform(0.4, 1.4)
+    def top(p):
+        lift = max(0.0, p.dot(lift_dir) / (size * 0.5)) ** 3 * thick * 3.0
+        wrinkle = abs(math.sin(p.x / size * 22 * curl + noise.noise(p * (8 / size) + seed) * 2.5)) * thick * 0.35
+        return Vector((p.x, p.y, thick + lift + wrinkle))
+    centre = Vector((0, 0, 0))
+    ring = [p * 0.5 for p in rim]
+    def col(p):
+        n = noise.noise(p * (10 / size) + seed) * 0.5 + 0.5
+        c = mix(COAST['lava'], COAST['lava_light'], n * 1.2 - 0.2)
+        return mix(c, COAST['lava_rust'], max(0.0, noise.noise(p * (4 / size) + seed * 2)) * 0.6)
+    tc = mb.vert(top(centre), col(centre))
+    tr = [mb.vert(top(p), col(p)) for p in ring]
+    to = [mb.vert(top(p), col(p)) for p in rim]
+    for k in range(n):
+        j = (k + 1) % n
+        mb.face(tc, tr[k], tr[j])
+        mb.face(tr[k], to[k], to[j], tr[j])
+    # The broken edge, dark.
+    bo = [mb.vert(p + Vector((0, 0, max(0.0, p.dot(lift_dir) / (size * 0.5)) ** 3 * thick * 3.0)), COAST['lava_dark']) for p in rim]
+    eo = [mb.vert(top(p), COAST['lava_dark']) for p in rim]
+    for k in range(n):
+        j = (k + 1) % n
+        mb.face(bo[k], bo[j], eo[j], eo[k])
+    return mb
+
+
+def ropes(rng, width, count):
+    """Pahoehoe ropes: low ridges side by side, each bowed into an arc (the flow's front dragged the
+    skin into folds), half-round, lighter on the crest."""
+    mb = MeshBuilder()
+    bow = rng.uniform(0.25, 0.45) * width
+    for k in range(count):
+        y0 = (k / max(1, count - 1) - 0.5) * width * 0.7
+        r = width * rng.uniform(0.035, 0.05)
+        pts = []
+        steps = 7
+        for s in range(steps + 1):
+            t = s / steps
+            x = (t - 0.5) * width * rng.uniform(0.85, 1.0)
+            y = y0 + bow * (1 - (2 * t - 1) ** 2) + rng.uniform(-0.1, 0.1) * r
+            pts.append(Vector((x, y, 0.0)))
+        rows = []
+        for p in pts:
+            row = []
+            for a in (0.0, 0.5, 1.0):
+                ang = a * math.pi
+                row.append(mb.vert(p + Vector((0, -math.cos(ang) * r, math.sin(ang) * r * 0.8)), mix(COAST['lava'], COAST['lava_light'], math.sin(ang) * 0.9)))
+            rows.append(row)
+        for r0, r1 in zip(rows, rows[1:]):
+            for i in range(2):
+                mb.face(r0[i], r1[i], r1[i + 1], r0[i + 1])
+    return mb
+
+
+def coral(rng, size):
+    """Bleached branching coral rubble: a few stubby branches (tubes) off a broken base, lying on
+    its side, chalk white, shaded in the crevices."""
+    mb = MeshBuilder()
+    base = Vector((0, 0, size * 0.12))
+    for _ in range(rng.randint(3, 5)):
+        a = rng.uniform(0, 2 * math.pi)
+        d = Vector((math.cos(a), math.sin(a), rng.uniform(-0.1, 0.5))).normalized()
+        L = size * rng.uniform(0.3, 0.55)
+        pts = [base, base + d * L * 0.5 + Vector((0, 0, rng.uniform(-0.1, 0.1) * L)), base + d * L]
+        tube(mb, pts, lambda t, L=L: size * 0.1 * (1 - 0.3 * t), lambda co, t: mix(COAST['coral_shade'], COAST['coral'], 0.4 + 0.6 * t), sides=5, rough=0.2, seed=rng.random() * 10)
+    return mb
+
+
+def shell(rng, size):
+    """One valve of a ribbed clam: a shallow fan-shaped dish, ribs radiating from the hinge, cream
+    with brown-pink ribs, lying cupped up or down."""
+    mb = MeshBuilder()
+    ribs = 9
+    rings = 3
+    hinge = mb.vert((0, 0, size * 0.05), COAST['shell_rib'])
+    grid = []
+    for i in range(1, rings + 1):
+        t = i / rings
+        row = []
+        for k in range(ribs + 1):
+            a = (k / ribs - 0.5) * 2.4
+            r = size * t * (0.85 + 0.15 * math.cos(a))
+            z = size * 0.22 * math.sin(t * math.pi * 0.8) + 0.0005
+            col = COAST['shell_rib'] if k % 2 else mix(COAST['shell'], COAST['coral_pink'], rng.random() * 0.3)
+            row.append(mb.vert((math.cos(a) * r, math.sin(a) * r, z), col))
+        grid.append(row)
+    for k in range(ribs):
+        mb.face(hinge, grid[0][k], grid[0][k + 1])
+    for r0, r1 in zip(grid, grid[1:]):
+        for k in range(ribs):
+            mb.face(r0[k], r1[k], r1[k + 1], r0[k + 1])
+    return mb
+
+
+def wrack(rng, size, strands):
+    """Dried seaweed thrown up by the tide: strands lying flat and tangled across each other, flat
+    ribbons wavering along, dark olive to sun-bleached brown."""
+    mb = MeshBuilder()
+    for _ in range(strands):
+        a = rng.uniform(0, 2 * math.pi)
+        p = Vector((rng.uniform(-0.3, 0.3) * size, rng.uniform(-0.3, 0.3) * size, 0.0))
+        w = size * rng.uniform(0.02, 0.05)
+        col = mix(COAST['wrack'], COAST['wrack_dry'] if rng.random() < 0.5 else COAST['wrack_olive'], rng.random())
+        prev = None
+        for s in range(6):
+            d = Vector((math.cos(a), math.sin(a), 0))
+            side = Vector((-d.y, d.x, 0)) * w * 0.5
+            z = 0.0008 + 0.0015 * rng.random()
+            l = mb.vert(p - side + Vector((0, 0, z)), col)
+            r = mb.vert(p + side + Vector((0, 0, z)), col)
+            if prev:
+                mb.face(prev[0], prev[1], r, l)
+            prev = (l, r)
+            p = p + d * size * rng.uniform(0.08, 0.14)
+            a += rng.uniform(-0.6, 0.6)
+    return mb
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rng = random.Random(SEED)
@@ -586,6 +758,20 @@ def main():
         objects.append(make_object(f'rosette_{i}', rosette(grng, n, length), mat))
     for i, (height, leaves) in enumerate(((0.055, 4), (0.04, 3))):
         objects.append(make_object(f'seedling_{i}', seedling(grng, height, leaves), mat))
+    # The coast, from its own generator, so every piece above stays as it was.
+    krng = random.Random(SEED + 4)
+    for i in range(4):
+        objects.append(make_object(f'clinker_{i}', clinker(krng), mat, smooth=False))
+    for i, size in enumerate((0.1, 0.07, 0.13)):
+        objects.append(make_object(f'crust_{i}', crust(krng, size), mat, smooth=False))
+    for i, (width, count) in enumerate(((0.09, 7), (0.12, 9))):
+        objects.append(make_object(f'ropes_{i}', ropes(krng, width, count), mat))
+    for i, size in enumerate((0.03, 0.022)):
+        objects.append(make_object(f'coral_{i}', coral(krng, size), mat))
+    for i, size in enumerate((0.016, 0.011)):
+        objects.append(make_object(f'shell_{i}', shell(krng, size), mat))
+    for i, (size, strands) in enumerate(((0.1, 7), (0.07, 5))):
+        objects.append(make_object(f'wrack_{i}', wrack(krng, size, strands), mat))
     for i, obj in enumerate(objects):
         obj.location.x = i * 1.2
 

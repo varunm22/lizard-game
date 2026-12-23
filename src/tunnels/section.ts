@@ -25,8 +25,13 @@ export class RockSection {
   };
 
   constructor(rock: THREE.Mesh) {
-    const material = rock.material as THREE.Material;
+    this.cut(rock.material as THREE.Material, 'rock');
+  }
+
+  /** Cut another material's meshes the same way (the litter on the floors and the drips on the roofs). */
+  cut(material: THREE.Material, name: string) {
     const before = material.onBeforeCompile.bind(material);
+    const key = material.customProgramCacheKey.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
       before(shader, renderer);
       Object.assign(shader.uniforms, this.uniforms);
@@ -44,7 +49,7 @@ export class RockSection {
   if (vSectionWorld.y > sectionFloor && distance(vSectionWorld, sectionCamera) < distance(vSectionWorld, sectionTarget)) discard;`,
         );
     };
-    material.customProgramCacheKey = () => 'rock-section';
+    material.customProgramCacheKey = () => `${name}-section-${key()}`;
   }
 
   /** Each frame, after the camera is placed: the point on the lizard it looks at, and the lizard's feet height. */
@@ -98,7 +103,7 @@ export function darkenGroundUnderRock(terrain: THREE.Object3D) {
           `#include <color_fragment>
   vec2 airUv = vGroundWorld.xz * floorAirScale + floorAirOffset;
   if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0))) && texture2D(floorAir, airUv).r < 0.5) diffuseColor.rgb = ${INSIDE};
-  else if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0)))) diffuseColor.rgb = floorDetail(diffuseColor.rgb, vGroundWorld);`,
+  else if (all(greaterThanEqual(airUv, vec2(0.0))) && all(lessThan(airUv, vec2(1.0)))) diffuseColor.rgb = mix(diffuseColor.rgb, floorDetail(diffuseColor.rgb, vGroundWorld), 0.35);`,
         );
     };
     material.customProgramCacheKey = () => 'ground-under-rock';

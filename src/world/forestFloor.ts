@@ -38,6 +38,8 @@ const NEAR_REACH = 1.8;
 const GREEN_REACH = 1.7;
 /** ...merged in finer tiles, so the drawing stops close to that reach. */
 const GREEN_TILE = 0.5;
+/** The coast's pieces (lava crust, ropes, clinker; shells, coral, wrack) likewise, this near (m). */
+const COAST_REACH = 1.8;
 
 export interface ForestFloorOptions {
   /** Everything already standing: the new stones and branches keep clear of it. */
@@ -211,8 +213,8 @@ export class ForestFloor {
     const q = new THREE.Quaternion();
     const tint = new THREE.Color();
     const solidNow = all();
-    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean; green?: boolean } = {}) => {
-      if (Math.abs(x) > edge || Math.abs(z) > edge || (!opts.green && keepClear(x, z, 0.01))) return;
+    const put = (name: string, x: number, z: number, scale: number, opts: { tilt?: boolean; sink?: number; shade?: number; lift?: number; near?: boolean; green?: boolean; coast?: boolean } = {}) => {
+      if (Math.abs(x) > edge || Math.abs(z) > edge || (!opts.green && !opts.coast && keepClear(x, z, 0.01))) return;
       const src = need(name).geometry;
       const yaw = range(0, 2 * Math.PI);
       // Laid on the slope of the ground as built (its triangles, not the curve they sample, which
@@ -233,8 +235,8 @@ export class ForestFloor {
       const col = g.getAttribute('color') as THREE.BufferAttribute;
       const dim = 1 - range(0, k);
       for (let i = 0; i < col.count; i++) col.setXYZ(i, col.getX(i) * tint.r * dim, col.getY(i) * tint.g * dim, col.getZ(i) * tint.b * dim);
-      const tile = opts.green ? GREEN_TILE : TILE;
-      const key = `${opts.green ? 'g' : opts.near ? 'n' : 'f'}${Math.floor(x / tile)},${Math.floor(z / tile)}`;
+      const tile = opts.green || opts.coast ? GREEN_TILE : TILE;
+      const key = `${opts.coast ? 'c' : opts.green ? 'g' : opts.near ? 'n' : 'f'}${Math.floor(x / tile)},${Math.floor(z / tile)}`;
       const list = pieces.get(key) ?? [];
       list.push(g);
       pieces.set(key, list);
@@ -412,6 +414,53 @@ export class ForestFloor {
         put(pick(seedlings), x, z, range(0.7, 1.4), { shade: 0.12, green: true });
       }
     }
+
+    // The coast. Shore lava isn't a smooth dark sheet: its pahoehoe skin is wrinkled into ropes and
+    // cracked into plates lifting at their edges, with fields of loose clinker between, from cobbles
+    // down to grit. On the sand: bleached coral rubble and shells, thickest toward the water, and a
+    // line of dried seaweed along the last high tide. All low and drawn only: the lava's shape stays
+    // the physics' footing.
+    const clinkers = named('clinker_');
+    const crusts = named('crust_');
+    const ropeSets = named('ropes_');
+    const corals = named('coral_');
+    const shells = named('shell_');
+    const wracks = named('wrack_');
+    for (let i = 0; i < 60000; i++) {
+      const x = range(-edge, edge);
+      const z = range(-edge, edge);
+      const lava = lavaCover(x, z);
+      const sand = sandCover(x, z) * (1 - lava);
+      if (lava < 0.6 && sand < 0.4) continue;
+      const y = built(x, z);
+      if (y < WATER_Y - 0.12 || !bare(x, z, 0.015)) continue;
+      const roll = rand();
+      if (lava >= 0.6) {
+        const rubble = smoothstep(0.0, 0.5, valueNoise(x / 0.4 + 21, z / 0.4 - 6, 95));
+        const ropy = smoothstep(-0.1, 0.4, valueNoise(x / 0.3 - 8, z / 0.3 + 15, 97)) * (1 - rubble);
+        if (roll < 0.09 * ropy) put(pick(ropeSets), x, z, range(0.9, 1.5), { shade: 0.1, coast: true });
+        else if (roll < 0.09 * ropy + 0.06 * (1 - rubble)) put(pick(crusts), x, z, range(0.6, 1.3), { shade: 0.12, coast: true });
+        else if (roll < 0.15 + 0.7 * rubble) {
+          // Clinker in little heaps: gravel round a cobble or two.
+          const n = 2 + Math.floor(rand() * 5);
+          for (let j = 0; j < n; j++) {
+            const cx = x + range(-0.04, 0.04);
+            const cz = z + range(-0.04, 0.04);
+            if (!bare(cx, cz, 0.01)) continue;
+            const size = j === 0 && rand() < 0.4 ? range(0.03, 0.06) : range(0.008, 0.022);
+            put(pick(clinkers), cx, cz, size, { sink: 0.4, shade: 0.12, coast: true });
+          }
+        }
+      } else {
+        const shore = smoothstep(WATER_Y + 0.05, WATER_Y + 0.005, y);
+        const tideLine = smoothstep(0.014, 0.004, Math.abs(y - (WATER_Y + 0.014))) * smoothstep(0.1, 0.5, valueNoise(x / 0.3 - 4, z / 0.3 + 11, 96));
+        if (roll < 0.12 * tideLine) put(pick(wracks), x, z, range(0.7, 1.3), { shade: 0.2, coast: true });
+        else if (roll < 0.12 * tideLine + 0.05 + 0.12 * shore) {
+          if (rand() < 0.5) put(pick(corals), x, z, range(0.8, 1.6), { tilt: true, sink: 0.2, shade: 0.08, coast: true });
+          else put(pick(shells), x, z, range(0.9, 1.6), { tilt: true, shade: 0.12, coast: true });
+        }
+      }
+    }
     for (const [key, list] of pieces) {
       const merged = mergeGeometries(list, false);
       list.forEach((g) => g.dispose());
@@ -421,7 +470,7 @@ export class ForestFloor {
       mesh.name = `litter-${key}`;
       mesh.receiveShadow = true;
       scene.add(mesh);
-      this.tiles.push({ mesh, reach: key.startsWith('n') ? NEAR_REACH : key.startsWith('g') ? GREEN_REACH : DRAW_REACH });
+      this.tiles.push({ mesh, reach: key.startsWith('n') ? NEAR_REACH : key.startsWith('g') ? GREEN_REACH : key.startsWith('c') ? COAST_REACH : DRAW_REACH });
     }
 
     if (ground) {
@@ -434,7 +483,7 @@ export class ForestFloor {
   update(camera: THREE.Vector3) {
     for (const { mesh, reach } of this.tiles) {
       const c = mesh.geometry.boundingSphere!.center;
-      mesh.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < reach + (reach === GREEN_REACH ? GREEN_TILE : TILE) * 0.71;
+      mesh.visible = Math.hypot(c.x - camera.x, c.z - camera.z) < reach + (reach === GREEN_REACH || reach === COAST_REACH ? GREEN_TILE : TILE) * 0.71;
     }
   }
 }

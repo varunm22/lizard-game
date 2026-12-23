@@ -620,6 +620,16 @@ export interface TunnelsTestHooks
   floorOpen(x: number, z: number): boolean;
   /** Whether nothing drawn lies between the follow camera and the point on the lizard it looks at (rock the section cuts away doesn't count). */
   cameraClear(): boolean;
+  /**
+   * What lies on the floors (`src/tunnels/litter.ts`): pieces laid by kind, the climbable stones (solid,
+   * by floor), where each green thing grew with the baked glow there, and its triangles drawn now and in all.
+   */
+  litter(): {
+    counts: Record<string, number>;
+    solids: { x: number; z: number; r: number; floor: number }[];
+    green: { x: number; y: number; z: number; glow: number }[];
+    triangles: { drawn: number; all: number };
+  };
 }
 
 export interface BeachTestHooks
