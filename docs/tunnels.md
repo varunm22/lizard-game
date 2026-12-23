@@ -35,7 +35,36 @@ files the game reads:
 - `src/assets/tunnels-light.bin`: baked light on a 6 cm grid, two bytes a cell: `sun` (open sky
   straight up along the sun's slant, `SUN_OFFSET`) and `glow` (sunlight spread through the air,
   dimming with distance round corners).
-- `src/assets/tunnels.json`: the layout, read by `src/tunnels/layout.ts`.
+- `src/assets/tunnels.json`: the layout, read by `src/tunnels/layout.ts` (with `keepClear`, the lanes
+  kept clear of blocks and of solid litter, and `floorGrid`, the size of the next file's grid).
+- `src/assets/tunnels-floor.bin`: per 3 cm cell of each floor, 3 cm over it, the distance to the nearest
+  rock (mm) and the air's height over the floor (4 mm steps, 255 open to the sky), for laying the litter.
+
+## Litter on the floors (`src/tunnels/litter.ts`, `assets-src/tunnels_litter.py`)
+
+The nature-photo pass (2026-12-22, from iNaturalist photos of the Santa Cruz and Isabela tubes): a tube
+floor is never a clean pour. `TunnelsLitter` lays, from its own random numbers (SEED 131), by the floor
+grid and the baked light:
+
+- grit (tiny, mostly fine) and angular chips, in heaps against the walls and round fallen blocks and
+  thin down the middle, bare stretches between; flat plates of fallen roof; reddish-brown silt
+  washed into low spots in the dark stretches (never in the light);
+- lavacicles hanging in clusters from the roofs (placed by a ray up to the rock);
+- climbable stones (1.4 to 3 cm, solid hulls) only by the walls and off the routes (`KEEP_CLEAR`,
+  holes, rubble piles, the pool, roosts, start, finish);
+- relief in the lower floor itself (`floorRelief` in layout.ts): pahoehoe lobes and hollows a few mm
+  each way, hummocky soil up to ~1.4 cm in the jameo, flat at the rubble piles' feet. The upper floor
+  stays as generated: deeper sags there left a spot in the south room the lizard couldn't walk out of;
+- the twilight zone under skylights, holes and the jameo: moss cushions in little groups, pinnate
+  ferns by the walls (anywhere in the jameo), maidenhair at the wet foot of the walls, pennywort, and
+  grass tufts where the sun falls (thickest on the jameo's soil, with its rubble); all only where the glow is over about 0.25;
+- at the sea mouth and on the cove's beach, a beach of sea-worn black cobbles, green with algae at
+  the water, the bigger ones solid.
+
+Everything is drawn unlit with the light baked into its colours like the rock, merged per 0.75 m tile
+and floor, drawn within 2.6 m of the camera (grit 1.5 m), and cut by the camera's section like the
+rock (`RockSection.cut`). The lower floor's painted detail (`floorDetail`) is mixed in at 35% here,
+since the chips and grit are now modelled. Hook `litter()`; test "the floors carry litter".
 
 `assets-src/tunnels.py --plan out.png` draws both floors from above without meshing, for checking a
 layout change.

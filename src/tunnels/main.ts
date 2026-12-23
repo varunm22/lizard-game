@@ -25,6 +25,8 @@ import { Markers } from '../dunes/markers';
 import { clock, createDunesHud, endKeys, runKeys, type HudText } from '../dunes/hud';
 import lizardUrl from '../assets/lizard.glb?url';
 import rockUrl from '../assets/tunnels.glb?url';
+import litterUrl from '../assets/tunnels-litter.glb?url';
+import floorGridUrl from '../assets/tunnels-floor.bin?url';
 import lightUrl from '../assets/tunnels-light.bin?url';
 import owlUrl from '../assets/owl.glb?url';
 import whitetipUrl from '../assets/whitetip.glb?url';
@@ -34,6 +36,7 @@ import { loadSeaLionKit } from '../beach/sealionBody';
 import { FINISH, lightAt, outside, setLight, START, START_Y, terrainOrUpper } from './layout';
 import { buildRock, buildSunbeams } from './rock';
 import { darkenGroundUnderRock, RockSection } from './section';
+import { TunnelsLitter } from './litter';
 import { TunnelsRun, type CaughtBy } from './run';
 import { ClimateSense } from '../player/climate';
 import { Vitals, VITALS } from '../player/vitals';
@@ -90,6 +93,9 @@ export async function tunnels() {
   darkenGroundUnderRock(scene.getObjectByName('terrain')!);
   const rock = await buildRock(rockUrl, scene, world);
   const section = new RockSection(rock.mesh);
+  // Grit, chips, silt, drips and the twilight zone's plants on the floors, cut by the section like the rock.
+  const litter = await TunnelsLitter.load(litterUrl, floorGridUrl, scene, world, rock.collider);
+  for (const material of litter.materials) section.cut(material, 'litter');
   const beams = buildSunbeams(scene, SUN_OFFSET);
   const water = new Water(scene);
   const splashes = new Splashes(water);
@@ -194,6 +200,7 @@ export async function tunnels() {
     owls,
     sharks,
     section,
+    litter,
     vitals,
     setInput: (i, forSteps = 0) => {
       forcedInput = i;
@@ -272,6 +279,7 @@ export async function tunnels() {
     }
     fade.update(camera.position, followCam.target, player.yawAt(alpha), frameDt);
     section.update(camera.position, viewOffset ? (viewTarget ?? feet) : followCam.target, feet.y);
+    litter.update(camera.position);
     lizard.updateBodySpheres();
     owls.pose(frameDt);
     sharks.pose();
