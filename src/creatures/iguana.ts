@@ -184,6 +184,7 @@ class Iguana {
     this.body = new PlayerController(world, new THREE.Vector3(home.x, terrainHeight(home.x, home.z), home.z), (IGUANA_GROUP << 16) | 0xffff);
     this.body.setFeet(this.body.feetAt(1, this.feet), yaw);
     this.body.stillGroups = IGNORE_BODIES;
+    this.body.wetClimbsHesitate = false;
     // On its own errands it passes the other animals' bodies, as they pass it.
     this.body.moveGroups = IGNORE_ANIMALS;
     // Brushing past another lizard or a cactus it slides along it; it never clambers onto one.

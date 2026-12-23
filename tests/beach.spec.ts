@@ -718,6 +718,53 @@ test('climbing out of a tide pool and up the steep shore, the drawn lizard stays
   expect(errors).toEqual([]);
 });
 
+test('grazing in a tide pool: nosing up to its side does not haul the lizard out, and letting go stops a climb partway', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const r = await page.evaluate(() => {
+    const g = window.__beach!;
+    const out: { from: string; nudged: boolean; climbedAt: number; afterLetGo: { swimming: boolean; climbing: boolean } }[] = [];
+    for (const [from, x, z, yaw] of [
+      ['pool north', 3.6, -2.6, Math.PI],
+      ['west pool', -4.7, -1.4, (240 * Math.PI) / 180],
+    ] as const) {
+      const start = () => {
+        g.setInput(null);
+        g.teleport(x, z, yaw, g.terrainHeight(x, z) + 0.004);
+        g.advance(20);
+      };
+      // A second swimming forward: up to the side and a moment against it, not long enough to climb.
+      start();
+      let nudged = false;
+      for (let k = 0; k < 60; k++) {
+        g.setInput({ move: { x: 0, y: 1 } }, 1);
+        g.advance(1);
+        nudged ||= g.player().climbing;
+      }
+      // Held on, it climbs; let go a few steps in, it stops there and is back in the pool.
+      start();
+      let climbedAt = -1;
+      for (let k = 0; k < 300 && climbedAt < 0; k++) {
+        g.setInput({ move: { x: 0, y: 1 } }, 1);
+        g.advance(1);
+        if (g.player().climbing) climbedAt = k;
+      }
+      g.setInput({ move: { x: 0, y: 1 } }, 6);
+      g.advance(6);
+      g.setInput(null);
+      g.advance(60);
+      const p = g.player();
+      out.push({ from, nudged, climbedAt, afterLetGo: { swimming: p.swimming, climbing: p.climbing } });
+    }
+    return out;
+  });
+  for (const c of r) {
+    expect(c.nudged, c.from).toBe(false);
+    expect(c.climbedAt, c.from).toBeGreaterThan(0);
+    expect(c.afterLetGo, c.from).toEqual({ swimming: true, climbing: false });
+  }
+  expect(errors).toEqual([]);
+});
+
 test('by a rival the F prompt says "to lunge", hides during the lunge, and is gone away from him', async ({ page }) => {
   const errors = await bootBeach(page, { rivals: true });
   const r = await page.evaluate(() => {

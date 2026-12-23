@@ -64,6 +64,11 @@ const BANK_ROOM = 0.06;
 /** Climb time: a base plus this much per metre of height. */
 const CLIMB_BASE_TIME = 0.2;
 const CLIMB_TIME_PER_M = 6;
+/**
+ * From the water, a climb out waits until it has pushed on the face this long (s), and stops where
+ * it is if forward is let go: nosing up to the side of a tide pool to graze doesn't haul it out.
+ */
+const WET_CLIMB_PUSH = 0.4;
 
 /**
  * Rapier's controller can jam on a rounded or flat top it's resting on (another lizard's back, the
@@ -136,7 +141,9 @@ export class PlayerController {
   prevSwimPitch = 0;
 
   /** The climb in progress. */
-  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number; bank: boolean; path?: number[] } | null = null;
+  private climb: { from: THREE.Vector3; to: THREE.Vector3; t: number; duration: number; top: number; bank: boolean; wet: boolean; path?: number[] } | null = null;
+  /** How long it has been pushing forward against something it can't get past (s). */
+  private pushTime = 0;
   /** Forward input last step was mostly stopped by something ahead. */
   private blockedAhead = false;
   private vy = 0;
@@ -185,6 +192,11 @@ export class PlayerController {
    * the beach sets it: the other stages' cracks and channels are barriers because their banks aren't climbable.
    */
   bankReach = 0;
+  /**
+   * Whether a climb out of the water waits for a firm push and stops when forward is let go
+   * (`WET_CLIMB_PUSH`): for the player, grazing at a pool's side. Other lizards (iguanas, hatchlings, rivals) climb at once.
+   */
+  wetClimbsHesitate = true;
   /** Colliders the last step's move on land ran into from the side. */
   readonly blockers: RAPIER.Collider[] = [];
   /** Speed multiplier from what the lizard is pushing through (vegetation) and how cold it is; 1 in the open and warm. */
@@ -235,6 +247,11 @@ export class PlayerController {
     const kz = this.knock.z;
     this.knock.x = this.knock.z = 0;
     if (this.climb || this.swimming) this.slide.x = this.slide.z = 0;
+    // Let go partway up out of the water: it stays where it got to (and slips back in from there).
+    if (this.climb?.wet && this.wetClimbsHesitate && input.move.y <= 0) {
+      this.climb = null;
+      this.pushTime = 0;
+    }
     if (this.climb) {
       this.stepClimb(dt);
       return;
@@ -275,7 +292,8 @@ export class PlayerController {
     if (support !== 0) this.grounded = false;
     // Front-only support (landed short) pulls up, unless backing away.
     const perched = tip === -1 && forward >= 0;
-    if (((forward > 0 && standing && this.blockedAhead) || perched) && this.startClimb(fx, fz, perched)) {
+    const pushing = this.pushingToClimb(dt, forward);
+    if (((standing && pushing) || perched) && this.startClimb(fx, fz, perched)) {
       this.stepClimb(dt);
       return;
     }
@@ -587,7 +605,7 @@ export class PlayerController {
 
     // Climbing only gets it out of the water: onto a top where its back would be out.
     const outOfWater = WATER_Y + M.swimExitMargin - centreAboveFeet() - M.bodyRadius;
-    if (forward > 0 && this.blockedAhead && this.startClimb(fx, fz, false, outOfWater)) {
+    if (this.pushingToClimb(dt, forward) && this.startClimb(fx, fz, false, outOfWater)) {
       this.stopSwimming();
       this.stepClimb(dt);
       return;
@@ -699,6 +717,13 @@ export class PlayerController {
     return this.climb?.top ?? null;
   }
 
+  /** Pushing forward against something it can't get past, for long enough to climb it (`WET_CLIMB_PUSH` from the water). */
+  private pushingToClimb(dt: number, forward: number): boolean {
+    const pushing = forward > 0 && this.blockedAhead;
+    this.pushTime = pushing ? this.pushTime + dt : 0;
+    return pushing && (!this.wetClimbsHesitate || this.position.y - centreAboveFeet() > WATER_Y || this.pushTime >= WET_CLIMB_PUSH - 1e-9);
+  }
+
   /** Start a climb onto what's ahead if it's the right height, no lower than `minTop`, and there's room on top. */
   private startClimb(fx: number, fz: number, perched: boolean, minTop = -Infinity): boolean {
     if (!perched && this.startBank(fx, fz, minTop)) return true;
@@ -754,7 +779,7 @@ export class PlayerController {
     const span = Math.hypot(to.x - this.position.x, to.z - this.position.z);
     let bank = to.y >= this.position.y && isGround(span, top);
     for (let s = rim; bank && s < span; s += 0.01) bank = isGround(s, topAt(s));
-    this.climb = { from: this.position.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * height, top, bank };
+    this.climb = { from: this.position.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * height, top, bank, wet: feetY < WATER_Y };
     this.vy = 0;
     this.jumping = false;
     return true;
@@ -789,7 +814,7 @@ export class PlayerController {
       if (lift > CLIMB_LIFT) continue;
       const to = new THREE.Vector3(p.x + fx * s, top + centreAboveFeet() + lift, p.z + fz * s);
       if (this.world.intersectionWithShape(to, this.bodyRotation(this.yaw), this.collider.shape, undefined, undefined, undefined, this.body)) continue;
-      this.climb = { from: p.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * (top - feetY), top, bank: true, path };
+      this.climb = { from: p.clone(), to, t: 0, duration: CLIMB_BASE_TIME + CLIMB_TIME_PER_M * (top - feetY), top, bank: true, wet: true, path };
       this.vy = 0;
       this.jumping = false;
       return true;

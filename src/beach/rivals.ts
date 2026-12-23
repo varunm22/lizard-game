@@ -225,6 +225,7 @@ export class Npc {
   ) {
     this.body = new PlayerController(world, new THREE.Vector3(x, terrainHeight(x, z) + up + 0.005, z), ((rival ? RIVAL_GROUP : IGUANA_GROUP) << 16) | 0xffff);
     this.body.setFeet(this.body.feetAt(1, this.feet), yaw);
+    this.body.wetClimbsHesitate = false;
     if (rival) this.body.moveGroups = (0xffff << 16) | (0xffff & ~PLAYER_GROUP);
     this.body.stillGroups = IGNORE_BODIES;
     this.body.climbGroups = IGNORE_BODIES & ~PLANT_STEM_GROUP & ~CACTUS_GROUP;
