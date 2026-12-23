@@ -192,6 +192,11 @@ export class PlayerController {
    * the beach sets it: the other stages' cracks and channels are barriers because their banks aren't climbable.
    */
   bankReach = 0;
+  /**
+   * Whether a climb out of the water waits for a firm push and stops when forward is let go
+   * (`WET_CLIMB_PUSH`): for the player, grazing at a pool's side. Other lizards (iguanas, hatchlings, rivals) climb at once.
+   */
+  wetClimbsHesitate = true;
   /** Colliders the last step's move on land ran into from the side. */
   readonly blockers: RAPIER.Collider[] = [];
   /** Speed multiplier from what the lizard is pushing through (vegetation) and how cold it is; 1 in the open and warm. */
@@ -243,7 +248,7 @@ export class PlayerController {
     this.knock.x = this.knock.z = 0;
     if (this.climb || this.swimming) this.slide.x = this.slide.z = 0;
     // Let go partway up out of the water: it stays where it got to (and slips back in from there).
-    if (this.climb?.wet && input.move.y <= 0) {
+    if (this.climb?.wet && this.wetClimbsHesitate && input.move.y <= 0) {
       this.climb = null;
       this.pushTime = 0;
     }
@@ -716,7 +721,7 @@ export class PlayerController {
   private pushingToClimb(dt: number, forward: number): boolean {
     const pushing = forward > 0 && this.blockedAhead;
     this.pushTime = pushing ? this.pushTime + dt : 0;
-    return pushing && (this.position.y - centreAboveFeet() > WATER_Y || this.pushTime >= WET_CLIMB_PUSH - 1e-9);
+    return pushing && (!this.wetClimbsHesitate || this.position.y - centreAboveFeet() > WATER_Y || this.pushTime >= WET_CLIMB_PUSH - 1e-9);
   }
 
   /** Start a climb onto what's ahead if it's the right height, no lower than `minTop`, and there's room on top. */

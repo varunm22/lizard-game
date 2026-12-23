@@ -91,6 +91,7 @@ export class Hatchling {
     this.burrow = HOME_BURROWS[index % HOME_BURROWS.length];
     this.body = new PlayerController(world, new THREE.Vector3(this.burrow.x, terrainHeight(this.burrow.x, this.burrow.z), this.burrow.z), (IGUANA_GROUP << 16) | 0xffff);
     this.body.stillGroups = IGNORE_BODIES;
+    this.body.wetClimbsHesitate = false;
     // On its own errands it passes the other animals' bodies, as they pass it.
     this.body.moveGroups = IGNORE_ANIMALS;
     this.body.climbGroups = IGNORE_BODIES & ~PLANT_STEM_GROUP & ~CACTUS_GROUP;
