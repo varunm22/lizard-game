@@ -41,6 +41,8 @@ import penguinUrl from '../assets/penguin.glb?url';
 import cormorantUrl from '../assets/cormorant.glb?url';
 import { beachLava, START } from './layout';
 import { beachAlgaeSites, beachPlants, buildBeachProps } from './props';
+import { ShoreFloor } from './shoreFloor';
+import shoreUrl from '../assets/shore.glb?url';
 import { loadSeaLionKit } from './sealionBody';
 import { SeaLions } from './sealions';
 import { Birds } from './birds';
@@ -85,7 +87,20 @@ export async function beach() {
   const { obstacles, crowns } = buildBeachProps(kit, scene, world);
   const open = (x: number, z: number) => !obstacles.some((o) => covers(o, x, z, 0.015));
   const plants = await Plants.load(plantsUrl, scene, world, open, START, (o) => beachPlants(o));
-  const algae = new Algae(scene, { green: kit.geometry.get('algae_green')!, red: kit.geometry.get('algae_red')! }, [], beachAlgaeSites());
+  const algaeSites = beachAlgaeSites();
+  const algae = new Algae(scene, { green: kit.geometry.get('algae_green')!, red: kit.geometry.get('algae_red')! }, [], algaeSites);
+  // The shore's boulder banks, rubble, drift seaweed and scrub, laid down last so nothing else moves.
+  const sites = [...algaeSites.first, ...algaeSites.spare].map((a) => a.position);
+  const shoreFloor = await ShoreFloor.load(shoreUrl, scene, world, {
+    placed: obstacles,
+    taken: (x, z, r) => sites.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.03),
+  });
+  obstacles.push(...shoreFloor.obstacles);
+  shoreFloor.dress(crowns);
+  crowns.push(...shoreFloor.crowns);
+  for (const p of [...plants.all]) {
+    if (shoreFloor.obstacles.some((o) => covers(o, p.x, p.z, 0.006))) plants.eat(p);
+  }
   const water = new Water(scene);
   const underwater = new UnderwaterView(scene);
   const splashes = new Splashes(water);
@@ -350,6 +365,7 @@ export async function beach() {
     birds.update(alpha, camera.position);
     nest.update(alpha, frameDt, camera.position);
     algae.update(frameDt);
+    shoreFloor.update(camera.position);
     Object.assign(cameraPusher, { x: camera.position.x, y: camera.position.y, z: camera.position.z });
     plants.update(pushers, frameDt);
     // What F would do now: lunge at a rival up for a fight (not while one is under way, or it's bowled over), or eat.

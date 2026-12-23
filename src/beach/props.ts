@@ -357,7 +357,7 @@ export function buildBeachProps(kit: Kit, scene: THREE.Scene, world: RAPIER.Worl
   for (let i = 0; i < 40000 && clinker.reduce((n, l) => n + l.length, 0) < 3000; i++) {
     const x = -EDGE + r2() * 2 * EDGE;
     const z = -EDGE + r2() * 2 * EDGE;
-    if (beachLava(x, z) < 0.9 || !free(x, z, 0.01)) continue;
+    if (beachLava(x, z) < 0.9 || z > 4.75 || !free(x, z, 0.01)) continue;
     const y = terrainHeight(x, z);
     if (y < WATER_Y - 0.01) continue;
     const size = 0.003 + 0.012 * r2() ** 2;
