@@ -282,6 +282,11 @@ class Iguana {
     this.place(this.home.x, this.home.z, SUN_YAW + Math.PI / 2, this.between(BASK_TIME));
   }
 
+  /** Walking on its own legs (pressing forward), not lying or standing to turn. */
+  get walkingOn() {
+    return this.input.move.y > 0;
+  }
+
   /** Go and feed now. */
   feed() {
     this.hunger = 0;
@@ -723,7 +728,9 @@ export class Iguanas {
   pushedBy(lizard: PlayerController, dt: number) {
     if (lizard.swimming || lizard.climbing) return;
     for (const ig of this.list) {
-      if (ig.paused || ig.gone || ig.body.swimming || !lizard.blockers.includes(ig.body.collider)) {
+      // One walking off (roused, or on its way to feed) goes under its own power: shoved along
+      // the lizard's way it would only be kept in front of it, the lizard stuck behind its flank.
+      if (ig.paused || ig.gone || ig.body.swimming || ig.walkingOn || !lizard.blockers.includes(ig.body.collider)) {
         ig.jostled = Math.max(0, ig.jostled - dt / 4);
         continue;
       }

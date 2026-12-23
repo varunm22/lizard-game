@@ -4,7 +4,7 @@ import { wrapAngle } from '../math/angles';
 import type { InputState } from '../input';
 import { MOVEMENT as M, centreAboveFeet } from './movement';
 import { WATER_Y, waterDepth } from '../world/shore';
-import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS, IGUANA_GROUP, RIVAL_GROUP } from '../world/terrain';
+import { ANIMAL_GROUP, groundHeight, IGNORE_STEMS, IGUANA_GROUP, PLANT_STEM_GROUP, RIVAL_GROUP } from '../world/terrain';
 import { riderOf } from './ride';
 
 /**
@@ -372,10 +372,11 @@ export class PlayerController {
           moved = this.kcc.computedMovement();
           if (!this.jammed(moved)) break;
         }
-      } else if (Math.hypot(moved.x, moved.z) < JAM_MOVE && this.kcc.numComputedCollisions() > 1 && !this.touchingAnimal()) {
+      } else if (Math.hypot(moved.x, moved.z) < JAM_MOVE && this.kcc.numComputedCollisions() > 1 && !this.touching(ANIMAL_GROUP | IGUANA_GROUP | RIVAL_GROUP | PLANT_STEM_GROUP)) {
         // Wedged dead between the ground and something beside it (a cactus trunk, a rock's foot), the
         // controller can refuse even a move along or away from it. A lift off the ground frees it; one
-        // that still gets nowhere (a wall head on) is dropped. Against an animal (iguanas included) it pushes instead (`noteBlockers`).
+        // that still gets nowhere (a wall head on) is dropped. Against an animal (iguanas included) it pushes instead (`noteBlockers`),
+        // and a plant's stem holds it up: lifted there, it would shin up the stem.
         const first = { x: moved.x, y: moved.y, z: moved.z };
         let freed = false;
         for (const lift of WEDGE_LIFTS) {
@@ -482,11 +483,11 @@ export class PlayerController {
     return true;
   }
 
-  /** The last move met an animal's body. */
-  private touchingAnimal(): boolean {
+  /** The last move met a collider in one of `groups`. */
+  private touching(groups: number): boolean {
     for (let i = 0; i < this.kcc.numComputedCollisions(); i++) {
       const member = (this.kcc.computedCollision(i)?.collider?.collisionGroups() ?? 0xffff0000) >>> 16;
-      if (member !== 0xffff && member & (ANIMAL_GROUP | IGUANA_GROUP | RIVAL_GROUP)) return true;
+      if (member !== 0xffff && member & groups) return true;
     }
     return false;
   }
