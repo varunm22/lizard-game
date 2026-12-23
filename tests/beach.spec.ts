@@ -760,3 +760,26 @@ test('walking straight off the reef start into the sea, the lizard swims on rath
   expect(s.arm).toBeGreaterThan(0.3);
   expect(errors).toEqual([]);
 });
+
+test('climbing the steep rise at the back of the field, the camera stays out at its distance', async ({ page }) => {
+  const errors = await bootBeach(page);
+  const s = await page.evaluate(() => {
+    const g = window.__beach!;
+    g.teleport(-4, 4.6, 0);
+    g.advance(30);
+    let minArm = Infinity;
+    let climbed = 0;
+    g.setInput({ move: { x: 0, y: 1 } }, 300);
+    for (let i = 0; i < 300; i++) {
+      g.advance(1);
+      minArm = Math.min(minArm, g.camera().arm);
+      if (g.player().climbing) climbed++;
+    }
+    return { minArm, climbed, y: g.player().y, distance: g.camera().distance };
+  });
+  // The arm's sweep used to start inside the face it climbs and snap the camera in to 5 cm.
+  expect(s.climbed).toBeGreaterThan(100);
+  expect(s.y).toBeGreaterThan(0.4);
+  expect(s.minArm).toBeGreaterThan(s.distance - 0.01);
+  expect(errors).toEqual([]);
+});
