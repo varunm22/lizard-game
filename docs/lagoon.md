@@ -67,6 +67,39 @@ roots, and so the colliders, stayed exactly as they were; the crowns' own shapes
 from a generator per tree. The golden ray has pointed, swept-back wings with a concave trailing
 edge, a raised head with the two-lobed cow nose under it, pelvic fins and a small dorsal fin.
 
+The crowns also have a low skirt (`skirt` in `lagoon.py`, nature-realism pass, 2026-12): five to seven
+branches lean out from the trunk and droop to about a third of the tree's height, leafy along their
+outer part, with thin aerial roots hanging from them, so a stand reads as the dome of green down to
+the roots that photos of the Galapagos lagoons show, not a crown on stilts. It is drawn only and
+comes from each crown's own generator: the trunks, roots, extras and colliders are unchanged. Bark
+and roots are greyer, as in the photos.
+
+## Ground cover (`floor.ts`, models in `assets-src/lagoon_floor.py`)
+
+Checked against iNaturalist photos of Galapagos red mangrove lagoons (2026-12), and laid down after
+every other prop from its own random numbers (`SEED` 151), so nothing else moves:
+
+- Under the mangroves (`canopy`: near red and black mangroves and under the forest at the north
+  and south edges) the mud is hidden under their leaf mat: elliptic, blunt leaves, mostly dried
+  grey and grey-brown, fresh yellow and orange now and then, a few green; cheap oval leaves fill it
+  in close up. Twigs among them, a wrack line of leaves, twigs and shell where the hummocks meet the
+  water, and red mangrove seedlings (two or three leaf pairs) at the stands' edges. The ground's
+  colour is darkened under the mat (`dampUnderLeaves`).
+- Fiddler crab burrows in colonies on the open mud and the bar (a hole, its collar and the feeding
+  pellets), horn snails, shells and the bar's coarse shell sand (`sandAt` reads the ground's paint).
+- In the shallows: clumps of dark olive algal mat, squashed to stay under the water (`below`), and
+  sunk leaves going black near the trees. The open bed is painted paler sand (`lagoonColour`), mud
+  toward the stands.
+- On the lava: rubble fields between stretches of bare pahoehoe, a cobble beach along the waterline,
+  filmed cobbles rolled out onto the bed, grit. Stones of 3 cm radius or more out of the water are
+  solid (`obstacles`, kind `rock`, drawn in the merged tiles with an empty mesh); nothing solid goes
+  in the log's pool, the creek, the channel or the field's lip, on a heron's spot, the start, the
+  finish, the safe point or an algae patch.
+
+Everything is merged per tile and drawn only near the camera (`update`): 1.5 m tiles within 3.4 m,
+the fine pieces in 1 m tiles within 1.8 m. This replaced the flat instanced leaves and painted
+burrow discs that `props.ts` used to lay.
+
 ## Herons (`herons.ts`, `heronBody.ts`, model in `assets-src/heron.py`)
 
 The model (realism pass, PR #61): a stocky, hunched heron painted in vertex colours with the

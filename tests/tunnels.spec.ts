@@ -441,3 +441,34 @@ test('the camera eases in and out gently as it turns in the tubes, and rock on i
     expect(s.jump).toBeLessThan(0.02);
   }
 });
+
+test('the floors carry litter: grit and chips everywhere, plants only toward the light, and nothing solid in the way', async ({ page }) => {
+  const errors = await bootTunnels(page);
+  const s = await page.evaluate(() => {
+    const g = window.__tunnels!;
+    g.advance(1);
+    return { litter: g.litter(), L: g.layout() };
+  });
+  const { counts, solids, green } = s.litter;
+  // The rubble of every tube, and the twilight zone's plants and the cove's cobbles.
+  for (const kind of ['grit', 'chip', 'silt', 'drip', 'moss', 'fern', 'maidenhair', 'pennywort', 'tuft', 'cobble']) expect(counts[kind] ?? 0, kind).toBeGreaterThan(0);
+  expect(counts.grit).toBeGreaterThan(5000);
+  // Green things grow only where light reaches (the baked glow under skylights, holes and the jameo).
+  expect(green.every((p) => p.glow > 0.2)).toBe(true);
+  // The climbable stones keep off the holes, the rubble piles, the start and the finish.
+  const dist = (x: number, z: number, a: { x: number; z: number }, b: { x: number; z: number }) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+    return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+  };
+  expect(solids.length).toBeGreaterThan(10);
+  for (const o of solids) {
+    for (const h of s.L.holes) expect(dist(o.x, o.z, h.a, h.b)).toBeGreaterThan(h.r + o.r);
+    for (const r of s.L.ramps) expect(dist(o.x, o.z, r.foot, r.top)).toBeGreaterThan(0.26);
+    expect(Math.hypot(o.x - s.L.start.x, o.z - s.L.start.z)).toBeGreaterThan(0.3);
+    expect(Math.hypot(o.x - s.L.finish.x, o.z - s.L.finish.z)).toBeGreaterThan(s.L.finish.r);
+  }
+  expect(errors).toEqual([]);
+});

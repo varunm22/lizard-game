@@ -34,8 +34,10 @@ import lizardUrl from '../assets/lizard.glb?url';
 import propsUrl from '../assets/props.glb?url';
 import lagoonUrl from '../assets/lagoon.glb?url';
 import heronUrl from '../assets/heron.glb?url';
+import floorUrl from '../assets/lagoon-floor.glb?url';
 import { current, FINISH, lagoonLava, SAFE_POINTS, START } from './layout';
 import { buildLagoonProps, loadKit } from './props';
+import { LagoonFloor } from './floor';
 import { DriftLog } from './driftLog';
 import { Wrack } from './wrack';
 import { Pods } from './pods';
@@ -69,16 +71,25 @@ export async function lagoon() {
   const { renderer, scene, camera, sun, sky } = createScene(document.body);
   const cel = new CelRenderer(renderer, sky, sun);
   cel.waterY = WATER_Y;
-  buildTerrain(scene, world);
+  const terrain = buildTerrain(scene, world);
   const kit = await loadKit([propsUrl, lagoonUrl]);
   const { obstacles, mangroves, crowns, rootWaterline, rootPosts, pods: podSpots, podLook } = buildLagoonProps(kit, scene, world);
   // Gutweed on the lava at the waterline, and Bostrychia on the mangrove roots.
+  const algaeSites = lagoonAlgaeSites({ rootWaterline });
   const algae = new Algae(
     scene,
     { gutweed: kit.geometry.get('gutweed')!, bostrychia: kit.geometry.get('bostrychia')! },
     [],
-    lagoonAlgaeSites({ rootWaterline }),
+    algaeSites,
   );
+  // The ground cover: the mangroves' leaf mat, crab burrows, shells, algal mats, cobbles and rubble.
+  const floor = await LagoonFloor.load(floorUrl, scene, world, {
+    placed: obstacles,
+    trees: mangroves,
+    algae: [...algaeSites.first, ...algaeSites.spare].map((p) => p.position),
+    ground: terrain.children[0] as THREE.Mesh,
+  });
+  obstacles.push(...floor.obstacles);
   const water = new Water(scene);
   const splashes = new Splashes(water);
 
@@ -257,6 +268,7 @@ export async function lagoon() {
     swimmers.update(alpha, frameDt);
     fries.update(alpha);
     algae.update(frameDt);
+    floor.update(camera.position);
     canEat = !wounds.down && !!feeding.inReach();
     eatPrompt(canEat);
     markers.update(frameDt, camera.position);

@@ -73,6 +73,9 @@ C = {
     'cactus': srgb('#98974e'),
     'cactus_tip': srgb('#e0c768'),
     'cactus_rib': srgb('#5d5a36'),
+    'cactus_felt': srgb('#a19d90'),
+    'cactus_felt_brown': srgb('#8c8068'),
+    'cactus_orange': srgb('#e08a3c'),
     'rock': srgb('#8e8984'),
     'rock_rust': srgb('#8e7466'),
     'ulva': srgb('#4fa832'),
@@ -409,10 +412,9 @@ def opuntia(rng, r0):
     return mb, r0 * 1.15, 0.9
 
 
-def lava_cactus(rng, tallest=None):
-    """Lava cactus (Brachycereus nesioticus), the first plant on bare flows: a clump of short ribbed
-    columns of every height, the outer ones leaning out and turning up, golden with spines at the
-    growing tips, browning to grey-black at the old base."""
+def _lava_cactus_v1(rng, tallest=None):
+    """The first lava cactus, kept only so its random draws are made as before (every prop after it
+    draws from the same generator, and the island's layout and tests depend on them)."""
     mb = MeshBuilder()
     ribs = 6
     cx, cy = rng.uniform(-0.008, 0.008), rng.uniform(-0.008, 0.008)
@@ -461,6 +463,66 @@ def lava_cactus(rng, tallest=None):
         top = mb.vert(rings[-1][0] + rings[-1][1] * rings[-1][4] * 0.5, C['cactus_tip'])
         for k in range(n):
             mb.face(grid[-1][k], grid[-1][(k + 1) % n], top)
+    return mb, 0.045, max(c[4] for c in cols)
+
+
+def lava_cactus(rng, tallest=None):
+    """Lava cactus (Brachycereus nesioticus), the first plant on bare flows. Photos (iNaturalist,
+    2026-12) show a dense clump of dozens of short columns packed side by side, a hand or two
+    across, most standing nearly upright, the outer ones leaning out; each column a few cm thick,
+    round-tipped and furred all over with fine spines, so it reads as felt, not ribs: grey to
+    grey-brown on the older columns, a ring of golden to orange new spines at each growing tip,
+    some young columns golden all the way down, the old base dark. Draws as the first version did
+    from `rng` (and throws that mesh away), then builds from its own generator."""
+    _lava_cactus_v1(rng, tallest)
+    own = random.Random(4171)
+    mb = MeshBuilder()
+    sides = 6
+    cols = []
+    for _ in range(own.randint(46, 54)):
+        a = own.uniform(0, 2 * math.pi)
+        d = 0.037 * math.sqrt(own.random())
+        edge = d / 0.037
+        # A low mound: stubby columns, a few longer in the middle, short round the rim.
+        hh = (0.3 + 0.7 * (1 - edge) ** 1.3) * own.uniform(0.55, 1.0) * (1.35 if own.random() < 0.08 else 1.0)
+        cols.append((math.cos(a) * d, math.sin(a) * d, a, edge, hh, own.uniform(0.0062, 0.0088)))
+    if tallest:
+        k = tallest / max(c[4] for c in cols)
+        cols = [(x, y, a, e, hh * k, r) for x, y, a, e, hh, r in cols]
+    seed = Vector((own.random() * 40, own.random() * 40, 0))
+    for x, y, a, edge, hh, r in cols:
+        out = Vector((math.cos(a), math.sin(a), 0))
+        lean = edge ** 1.5 * own.uniform(0.25, 0.7)
+        pts = path((x, y, -0.004), out * lean + Vector((0, 0, 1)), hh, 3, bend=-out * lean * 0.6, wobble=0.05, rng=own)
+        young = own.random() < 0.18
+        grey = mix(C['cactus_felt'], C['cactus_felt_brown'], own.random())
+        tip = mix(C['cactus_tip'], C['cactus_orange'], own.random())
+        rings = []
+        fr = frames(pts)
+        for i, (p, (t, u, v)) in enumerate(zip(pts, fr)):
+            s = i / (len(pts) - 1)
+            rings.append((p, t, u, v, r * (1 - 0.08 * s), s * 0.9))
+        p, t, u, v, rr, _ = rings[-1]
+        # The rounded tip, where the new spines are: only its cap takes their colour.
+        rings.append((p + t * rr * 0.5, t, u, v, rr * 0.7, 0.97))
+        grid = []
+        for p, t, u, v, rr, s in rings:
+            row = []
+            for k in range(sides):
+                ang = 2 * math.pi * (k + 0.5 * (len(grid) % 2)) / sides
+                co = p + (u * math.cos(ang) + v * math.sin(ang)) * rr * (1 + 0.08 * noise.noise(Vector(p) * 300 + seed + Vector((k, 0, 0))))
+                c = mix(C['cactus_base'], grey, min(1.0, s * 3.0))
+                if young:
+                    c = mix(c, C['cactus_tip'], (s - 0.2) * 0.9)
+                c = mix(c, tip, (s - 0.88) * 9)
+                row.append(mb.vert(co, c))
+            grid.append(row)
+        for ra, rb in zip(grid, grid[1:]):
+            for k in range(sides):
+                mb.face(ra[k], ra[(k + 1) % sides], rb[(k + 1) % sides], rb[k])
+        top = mb.vert(rings[-1][0] + rings[-1][1] * rings[-1][4] * 0.6, tip)
+        for k in range(sides):
+            mb.face(grid[-1][k], grid[-1][(k + 1) % sides], top)
     return mb, 0.045, max(c[4] for c in cols)
 
 
