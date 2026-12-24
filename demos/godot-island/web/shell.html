@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lizard island shore, Godot demo</title>
+<meta name="claude:search" content="A Godot 4.8 demo of the lizard game island stage shore: the marine iguana as a spring-suspended rigid body walking, climbing rock piles and swimming, to compare with the Three.js game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+html,body{margin:0;height:100%;background:#0b2b33;overflow:hidden;touch-action:none;color:#fff6e6;font:600 17px/1.4 system-ui,sans-serif}
+canvas{display:block;outline:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#0b2b33;text-align:center;padding:24px}
+#load b{font-size:40px;line-height:1.05}
+#bar{width:min(300px,70vw);height:12px;border-radius:9px;background:#174552;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#ff6b4a}
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas" tabindex="0">This game needs a browser with canvas support.</canvas>
+<div id="load"><b>Island shore</b><span>Godot demo</span><div id="bar"><i id="fill"></i></div><span id="msg">Loading</span></div>
+<script src="$GODOT_URL"></script>
+<script>
+{
+const cfg = $GODOT_CONFIG;
+const $ = i => document.getElementById(i), mb = n => (n / 1048576).toFixed(0);
+const fail = m => { $('msg').textContent = m; $('bar').hidden = true; };
+const missing = Engine.getMissingFeatures({threads: $GODOT_THREADS_ENABLED});
+if (missing.length) fail('This browser is missing: ' + missing.join(', '));
+else new Engine(cfg).startGame({onProgress(now, total) {
+	if (total > 0) { $('fill').style.width = 100 * now / total + '%'; $('msg').textContent = now < total ? `Loading ${mb(now)} of ${mb(total)} MB` : 'Starting'; }
+	else $('msg').textContent = `Loading ${mb(now)} MB`;
+}}).then(() => { $('load').remove(); $('canvas').focus(); }, e => fail(e.message || String(e)));
+}
+</script>
+</body>
+</html>
