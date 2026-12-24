@@ -4,3 +4,5 @@ test-results/
 playwright-report/
 dist-preview/
 __pycache__/
+dist-spring/
+.spring-publish/
